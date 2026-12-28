@@ -36,6 +36,7 @@ from .const import (
     DEFAULT_LOG_INTERVAL,
     DEFAULT_RING_INTERVAL,
     DOMAIN,
+    INTEGRATION_VERSION,
     PLATFORMS,
     SNAPSHOT_SIGN_MINUTES,
 )
@@ -48,7 +49,7 @@ from .coordinator import (
 _LOGGER = logging.getLogger(__name__)
 
 FRONTEND_URL_BASE = "/firstkeeper_frontend"
-CARD_URL = f"{FRONTEND_URL_BASE}/firstkeeper-intercom-card.js"
+CARD_URL = f"{FRONTEND_URL_BASE}/firstkeeper-intercom-card.js?v={INTEGRATION_VERSION}"
 CONFIG_SCHEMA = vol.Schema({DOMAIN: vol.Schema({})}, extra=vol.ALLOW_EXTRA)
 
 

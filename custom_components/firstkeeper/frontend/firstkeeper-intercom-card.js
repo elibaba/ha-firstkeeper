@@ -139,20 +139,27 @@ class FirstKeeperIntercomCard extends HTMLElement {
         const container = this.shadowRoot.getElementById("remote-video");
         if (container) {
           container.innerHTML = "";
+          this._remoteStream = evt.stream;
           this._setStatus("Connected");
           // Browsers may block autoplay; let a tap on the video resume it.
-          Promise.resolve(evt.stream.play(container)).catch(() => {
+          Promise.resolve(evt.stream.play(container, { objectFit: "contain", muted: false }))
+            .then(() => this._applyVolume())
+            .catch(() => {
             this._setStatus("Tap the video to start playback");
             container.addEventListener(
               "click",
               () => {
                 Promise.resolve(evt.stream.resume())
-                  .then(() => this._setStatus("Connected"))
+                  .then(() => {
+                    this._applyVolume();
+                    this._setStatus("Connected");
+                  })
                   .catch(() => {});
               },
               { once: true }
             );
           });
+          this._applyVolume();
         }
       });
 
@@ -214,9 +221,43 @@ class FirstKeeperIntercomCard extends HTMLElement {
     } finally {
       this._inCall = false;
       this._micOn = false;
+      this._remoteStream = null;
+      this._setExpanded(false);
       const container = this.shadowRoot?.getElementById("remote-video");
       if (container) container.innerHTML = "";
       this._updateControls();
+    }
+  }
+
+  _setExpanded(expanded) {
+    const wrap = this.shadowRoot?.getElementById("video-wrap");
+    if (!wrap) return;
+    this._expanded = Boolean(expanded) && this._inCall;
+    wrap.classList.toggle("expanded", this._expanded);
+    const closeBtn = this.shadowRoot.getElementById("video-close");
+    if (closeBtn) closeBtn.style.display = this._expanded ? "inline-flex" : "none";
+  }
+
+  _changeVolume(delta) {
+    const current = typeof this._volume === "number" ? this._volume : 1;
+    this._volume = Math.min(1, Math.max(0, Math.round((current + delta) * 10) / 10));
+    this._applyVolume();
+  }
+
+  _applyVolume() {
+    const volume = typeof this._volume === "number" ? this._volume : 1;
+    const label = this.shadowRoot?.getElementById("vol-level");
+    if (label) label.textContent = `${Math.round(volume * 100)}%`;
+    try {
+      this._remoteStream?.setAudioVolume?.(volume);
+    } catch (err) {
+      // Fall through to setting the media elements directly.
+    }
+    const container = this.shadowRoot?.getElementById("remote-video");
+    const media = container?.querySelectorAll?.("audio, video") || [];
+    for (const el of media) {
+      el.muted = false;
+      el.volume = volume;
     }
   }
 
@@ -261,6 +302,9 @@ class FirstKeeperIntercomCard extends HTMLElement {
     stopBtn.style.display = this._inCall ? "inline-flex" : "none";
     micBtn.style.display = this._inCall ? "inline-flex" : "none";
     micBtn.textContent = this._micOn ? "Mute Mic" : "Talk";
+    const overlay = this.shadowRoot.getElementById("video-overlay");
+    if (overlay) overlay.style.display = this._inCall ? "flex" : "none";
+    this.shadowRoot.getElementById("video-wrap")?.classList.toggle("in-call", this._inCall);
   }
 
   _renderHistory() {
@@ -355,13 +399,60 @@ class FirstKeeperIntercomCard extends HTMLElement {
           padding: 2px 8px;
           border-radius: 999px;
         }
+        #video-wrap {
+          position: relative;
+          margin-bottom: 10px;
+        }
+        #video-wrap.in-call {
+          cursor: zoom-in;
+        }
+        #video-wrap.expanded {
+          position: fixed;
+          inset: 0;
+          z-index: 1000;
+          margin: 0;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: rgba(0, 0, 0, 0.9);
+          cursor: zoom-out;
+        }
+        #video-wrap.expanded #remote-video {
+          width: min(96vw, calc(92vh * 16 / 9));
+        }
+        #video-overlay {
+          display: none;
+          position: absolute;
+          top: 8px;
+          right: 8px;
+          z-index: 2;
+          align-items: center;
+          gap: 6px;
+          padding: 4px 6px;
+          border-radius: 999px;
+          background: rgba(0, 0, 0, 0.35);
+          color: #fff;
+          font-size: 0.8rem;
+          cursor: default;
+        }
+        #video-overlay button {
+          padding: 2px 10px;
+          border-radius: 999px;
+          background: rgba(255, 255, 255, 0.18);
+          color: #fff;
+          font-size: 1rem;
+          line-height: 1.4;
+        }
+        #vol-level {
+          min-width: 3em;
+          text-align: center;
+        }
         #remote-video {
           width: 100%;
           aspect-ratio: 16 / 9;
           background: #111;
           border-radius: 8px;
           overflow: hidden;
-          margin-bottom: 10px;
         }
         .controls {
           display: flex;
@@ -460,7 +551,15 @@ class FirstKeeperIntercomCard extends HTMLElement {
           <div class="title">${fkEscapeHtml(this._config.title)}</div>
           <span id="ring-badge" class="badge">RINGING</span>
         </div>
-        <div id="remote-video"></div>
+        <div id="video-wrap">
+          <div id="remote-video"></div>
+          <div id="video-overlay">
+            <button id="vol-down" title="Volume down" aria-label="Volume down">&minus;</button>
+            <span id="vol-level">100%</span>
+            <button id="vol-up" title="Volume up" aria-label="Volume up">+</button>
+            <button id="video-close" title="Close" aria-label="Close" style="display:none;">&times;</button>
+          </div>
+        </div>
         <div class="controls">
           <button id="btn-start">Watch Video</button>
           <button id="btn-mic" class="secondary" style="display:none;">Talk</button>
@@ -483,6 +582,15 @@ class FirstKeeperIntercomCard extends HTMLElement {
     this.shadowRoot.getElementById("btn-start").addEventListener("click", () => this._startVideo());
     this.shadowRoot.getElementById("btn-stop").addEventListener("click", () => this._stopVideo());
     this.shadowRoot.getElementById("btn-mic").addEventListener("click", () => this._toggleMic());
+    this.shadowRoot.getElementById("video-wrap").addEventListener("click", () => {
+      if (this._inCall) this._setExpanded(!this._expanded);
+    });
+    this.shadowRoot.getElementById("video-overlay").addEventListener("click", (e) => {
+      e?.stopPropagation?.();
+    });
+    this.shadowRoot.getElementById("vol-down").addEventListener("click", () => this._changeVolume(-0.1));
+    this.shadowRoot.getElementById("vol-up").addEventListener("click", () => this._changeVolume(0.1));
+    this.shadowRoot.getElementById("video-close").addEventListener("click", () => this._setExpanded(false));
     const unlockBtn = this.shadowRoot.getElementById("btn-unlock");
     if (unlockBtn) {
       unlockBtn.addEventListener("click", () => this._unlockDoor());

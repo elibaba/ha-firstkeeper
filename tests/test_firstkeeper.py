@@ -423,6 +423,8 @@ def ha_env(tmp_path):
 def test_constants(ha_env):
     const = importlib.import_module("custom_components.firstkeeper.const")
     assert const.DOMAIN == "firstkeeper"
+    manifest = json.loads((REPO_ROOT / "custom_components/firstkeeper/manifest.json").read_text())
+    assert const.INTEGRATION_VERSION == manifest["version"]
     assert len(const.ENCRYPTED_KEY) == 32  # AES-256
     assert const.PLATFORMS == ["lock", "binary_sensor", "sensor", "image", "event"]
     assert 21 in const.FACE_EVENT_TYPES

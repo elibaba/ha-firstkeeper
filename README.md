@@ -11,6 +11,7 @@ An unofficial Home Assistant custom integration and bundled Lovelace card for **
 * **Face ID History & Cached Snapshots:** Tracks recent Face ID entries (configurable 1 to 14 days retention), downloads snapshots locally behind Home Assistant authentication, exposes `Last face` (`sensor`), `Last face snapshot` (`image`), `Face identified` (`event`), and fires `firstkeeper_face_identified` on the event bus.
 * **Bundled Intercom Lovelace Card (`custom:firstkeeper-intercom-card`):**
   * Live on-demand intercom video and two-way audio using Tencent Cloud TRTC (`trtc-js-sdk` v4).
+  * Click the video to enlarge it, with volume controls on top of the picture.
   * Visual `RINGING` badge and highlight border when someone calls your panel.
   * One-tap **Unlock Door** button.
   * Scrollable Face ID history thumbnail strip with click-to-enlarge modal preview.

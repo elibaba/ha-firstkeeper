@@ -83,6 +83,12 @@ class MockShadowRoot {
       "modal",
       "modal-img",
       "modal-caption",
+      "video-wrap",
+      "video-overlay",
+      "vol-down",
+      "vol-up",
+      "vol-level",
+      "video-close",
     ];
     for (const id of ids) {
       if (html.includes(`id="${id}"`)) {
@@ -114,6 +120,7 @@ class MockHTMLElement {
 const definedElements = new Map();
 const trtcCalls = [];
 const mockStream = {
+  setAudioVolume: (v) => trtcCalls.push(["setAudioVolume", v]),
   initialize: async () => trtcCalls.push("stream.initialize"),
   play: (container) => {
     trtcCalls.push(["stream.play", Boolean(container)]);
@@ -247,11 +254,35 @@ assert.equal(card.shadowRoot.getElementById("btn-stop").style.display, "inline-f
 mockClient.handlers["stream-subscribed"]({ stream: mockStream });
 assert.equal(card.shadowRoot.getElementById("status").textContent, "Connected");
 
+// Volume overlay: visible in call, steps of 10%, clamped to 0..100%
+const sr = card.shadowRoot;
+assert.equal(sr.getElementById("video-overlay").style.display, "flex");
+assert.equal(sr.getElementById("vol-level").textContent, "100%");
+sr.getElementById("vol-up").click();
+assert.equal(sr.getElementById("vol-level").textContent, "100%");
+sr.getElementById("vol-down").click();
+sr.getElementById("vol-down").click();
+assert.equal(sr.getElementById("vol-level").textContent, "80%");
+assert.deepEqual(JSON.stringify(trtcCalls.filter((c) => c[0] === "setAudioVolume").at(-1)), JSON.stringify(["setAudioVolume", 0.8]));
+
+// Clicking the video expands it; clicking again or the close button collapses it
+sr.getElementById("video-wrap").click();
+assert.equal(sr.getElementById("video-wrap").classList.contains("expanded"), true);
+assert.equal(sr.getElementById("video-close").style.display, "inline-flex");
+sr.getElementById("video-close").click();
+assert.equal(sr.getElementById("video-wrap").classList.contains("expanded"), false);
+sr.getElementById("video-wrap").click();
+assert.equal(sr.getElementById("video-wrap").classList.contains("expanded"), true);
+
 await card._toggleMic();
 assert.equal(card._micOn, true);
 assert.equal(card.shadowRoot.getElementById("btn-mic").textContent, "Mute Mic");
 
 await card._stopVideo();
+assert.equal(card.shadowRoot.getElementById("video-wrap").classList.contains("expanded"), false);
+assert.equal(card.shadowRoot.getElementById("video-overlay").style.display, "none");
+card.shadowRoot.getElementById("video-wrap").click();
+assert.equal(card.shadowRoot.getElementById("video-wrap").classList.contains("expanded"), false);
 assert.equal(card._inCall, false);
 assert.equal(card._micOn, false);
 assert.ok(trtcCalls.some((c) => Array.isArray(c) && c[0] === "client.join" && c[1] === 42));
