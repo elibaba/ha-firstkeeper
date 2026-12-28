@@ -509,6 +509,8 @@ async def test_api_login_and_endpoints(ha_env):
     headers = client._headers()
     assert headers["communityId"] == "1001"
     assert headers["companyId"] == "2002"
+    assert headers["terminalOsType"] == "1"
+    assert headers["terminalApplyType"] == "2"
 
     doors = await client.async_get_doors()
     assert len(doors) == 1

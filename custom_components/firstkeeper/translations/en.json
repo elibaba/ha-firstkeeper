@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "ThinMoo FirstKeeper",
-        "description": "Log in with your FirstKeeper account. ThinMoo allows one session per account, so this signs the FirstKeeper mobile app out.",
+        "description": "Log in with your FirstKeeper account. Uses ThinMoo's secondary client channel (terminalApplyType=2) so the FirstKeeper mobile app can stay signed in.",
         "data": {
           "email": "Email",
           "password": "Password",
@@ -13,12 +13,12 @@
           "ring_interval": "Ring poll interval (seconds)"
         },
         "data_description": {
-          "allow_auto_login": "If enabled, Home Assistant takes the session back every time you log in on the mobile app, which signs the app out again within seconds."
+          "allow_auto_login": "Automatically log in again on the secondary client channel (terminalApplyType=2) if the access token expires."
         }
       },
       "reconfigure": {
         "title": "Log in to FirstKeeper again",
-        "description": "Logging in renews the access token and signs the FirstKeeper mobile app out.",
+        "description": "Log in again to renew the Home Assistant access token (uses terminalApplyType=2 to avoid signing out the mobile app).",
         "data": {
           "email": "Email",
           "password": "Password",
@@ -35,7 +35,7 @@
   "issues": {
     "auth_expired": {
       "title": "FirstKeeper access token expired",
-      "description": "The access token is no longer valid, usually because you logged in on the FirstKeeper mobile app. Reconfigure the integration to log in again. This signs the mobile app out."
+      "description": "The FirstKeeper access token is no longer valid. Reconfigure the integration to log in again."
     }
   }
 }

@@ -21,7 +21,7 @@ An unofficial Home Assistant custom integration and bundled Lovelace card for **
 ## Requirements
 
 * **Home Assistant:** `2026.1.0` or newer (as specified in `hacs.json`).
-* **ThinMoo FirstKeeper Account:** Your FirstKeeper email and password. Setting up the integration signs the mobile app out (see [Logging In and the Mobile App](#2-logging-in-and-the-mobile-app)).
+* **ThinMoo FirstKeeper Account:** Your FirstKeeper email and password. Home Assistant logs in using ThinMoo's secondary client channel (`terminalApplyType=2`) so your mobile app can stay signed in (see [Logging In and the Mobile App](#2-logging-in-and-the-mobile-app)).
 * **For Live Video & Audio in the Card:**
   * Tencent **`trtc-js-sdk` v4** (`trtc.js`), hosted locally at `/config/www/vendor/trtc.js` (or via a custom `trtc_sdk_url`). Note that **v4 is required**; `trtc-sdk-v5` uses a different API and is not compatible with the card.
   * **HTTPS** on Home Assistant if you want to use the two-way audio **Talk** button (browsers require a secure context for `navigator.mediaDevices.getUserMedia`).
@@ -53,20 +53,15 @@ An unofficial Home Assistant custom integration and bundled Lovelace card for **
 
 The integration logs in with your FirstKeeper **email and password** during setup, captures the access token that ThinMoo returns, and uses that token for all later requests.
 
-> **Important:** ThinMoo allows only **one active session per account**. Logging in from Home Assistant **signs the FirstKeeper mobile app out**.
+Home Assistant sends `terminalApplyType: "2"` (ThinMoo's secondary client channel) rather than the native mobile app's `terminalApplyType: "1"`. That places Home Assistant in a separate session slot on ThinMoo's backend: in live testing, Home Assistant and the FirstKeeper mobile app stay signed in simultaneously on the same account without kicking each other out.
 
-What this means in practice:
-
-* After you set up the integration, the mobile app is signed out. You have to log in to the app again if you want to use it.
-* Logging in to the mobile app again invalidates the token that Home Assistant holds. The integration stops updating and raises a **Repair** under **Settings → System → Repairs**.
-* To renew the token, go to **Settings → Devices & Services → ThinMoo FirstKeeper → ⋮ → Reconfigure** and log in again. This signs the mobile app out once more, so you have to log back in on the phone whenever the token is renewed.
-* Home Assistant and the mobile app cannot both stay signed in with the same account. If ThinMoo lets you create a second account with access to the same doors, use a dedicated account for Home Assistant.
-
-Your email, password, and the current access token are stored in the Home Assistant config entry (`/config/.storage/core.config_entries`), like other integrations that use credentials.
+* If the access token eventually expires, Home Assistant raises a **Repair** under **Settings → System → Repairs**.
+* To renew the token manually, go to **Settings → Devices & Services → ThinMoo FirstKeeper → ⋮ → Reconfigure** and log in again.
+* Your email, password, and current access token are stored in the Home Assistant config entry (`/config/.storage/core.config_entries`), like other integrations that use credentials.
 
 ### Automatic login (optional)
 
-The option **Log in again automatically when the access token expires** is off by default. When it is on, Home Assistant logs in again by itself as soon as the token stops working, so the integration keeps running without a Repair. The cost is that Home Assistant takes the session back every time you log in on the phone, which signs the mobile app out again within seconds. Turn it on only if you rarely or never use the mobile app.
+The option **Log in again automatically when the access token expires** is off by default. When enabled, Home Assistant automatically logs in again on the secondary channel (`terminalApplyType: "2"`) if its token expires, keeping the integration running without manual intervention.
 
 ---
 
@@ -194,7 +189,8 @@ trtc_sdk_url: /local/vendor/trtc.js
 
 ## Troubleshooting & Limitations
 
-* **Repairs shows "FirstKeeper access token expired":** The token is no longer valid, usually because you logged in on the mobile app. Log in again via **Settings → Devices & Services → ThinMoo FirstKeeper → ⋮ → Reconfigure**. This signs the mobile app out.
+* **Repairs shows "FirstKeeper access token expired":** The token is no longer valid. Log in again via **Settings → Devices & Services → ThinMoo FirstKeeper → ⋮ → Reconfigure** (or enable **Log in again automatically when the access token expires**).
+* **Missing door entries in Face ID history:** ThinMoo's `/accEventlog/app/getOpenDoorLog` endpoint only returns access records visible to the logged-in account (not neighbors or other residents hidden by the server), and the integration only tracks Face ID entries (`eventType == 21`), ignoring card, PIN, Bluetooth, and remote unlocks.
 * **Video shows `Could not load /local/vendor/trtc.js` or fails to join:**
   * Verify `/config/www/vendor/trtc.js` exists and is reachable at `/local/vendor/trtc.js` in your browser.
   * Ensure you downloaded **`trtc-js-sdk` v4** (not `trtc-sdk-v5`).

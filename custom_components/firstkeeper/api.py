@@ -22,6 +22,8 @@ from .const import (
     BASE_URL,
     ENCRYPTED_KEY,
     OPEN_DOOR_SUCCESS_CODES,
+    TERMINAL_APPLY_TYPE,
+    TERMINAL_OS_TYPE,
     VERSION_CODE,
     WX_MINI_APP_ID,
 )
@@ -105,8 +107,8 @@ class FirstKeeperApiClient:
             "language": "en_US",
             "versionCode": VERSION_CODE,
             "terminalAppVersion": APP_VERSION,
-            "terminalOsType": "1",
-            "terminalApplyType": "1",
+            "terminalOsType": TERMINAL_OS_TYPE,
+            "terminalApplyType": TERMINAL_APPLY_TYPE,
             "deviceMac": "00:e0:81:e5:d0:b9",
             "timeZone": _tz_offset_str(),
         }

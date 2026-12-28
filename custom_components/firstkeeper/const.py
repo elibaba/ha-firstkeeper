@@ -2,7 +2,12 @@
 
 DOMAIN = "firstkeeper"
 # Keep in sync with manifest.json; used to bust the browser cache for the card.
-INTEGRATION_VERSION = "0.4.0"
+INTEGRATION_VERSION = "0.5.0"
+
+# Channel "2" uses ThinMoo's secondary/mini-app session slot so HA does not kick
+# the native mobile app ("1") off the account.
+TERMINAL_OS_TYPE = "1"
+TERMINAL_APPLY_TYPE = "2"
 
 BASE_URL = "https://fk-app-api.thinmoo.com"
 APP_ID = "5daad888078046c5ac2b99594264e0ea"
