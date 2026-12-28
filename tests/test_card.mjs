@@ -214,6 +214,7 @@ const wsCalls = [];
 const serviceCalls = [];
 const mockHass = {
   states: {
+    "lock.lobby": { state: "locked" },
     "binary_sensor.lobby_ringing": { state: "on" },
     "sensor.lobby_last_face": { attributes: { event_id: "face1" } },
   },
@@ -252,6 +253,21 @@ assert.equal(card.shadowRoot.getElementById("history-strip").children.length, 1)
 assert.equal(card.shadowRoot.querySelector("ha-card").classList.contains("ringing"), true);
 assert.equal(card.shadowRoot.getElementById("ring-badge").style.display, "inline-block");
 
+// Unlock button reflects momentary lock_entity state
+const unlockBtn = card.shadowRoot.getElementById("btn-unlock");
+assert.equal(unlockBtn.textContent, "Unlock Door");
+assert.equal(unlockBtn.classList.contains("door-open"), false);
+
+mockHass.states["lock.lobby"] = { state: "unlocked" };
+card.hass = mockHass;
+assert.equal(unlockBtn.textContent, "Door Open");
+assert.equal(unlockBtn.classList.contains("door-open"), true);
+
+mockHass.states["lock.lobby"] = { state: "locked" };
+card.hass = mockHass;
+assert.equal(unlockBtn.textContent, "Unlock Door");
+assert.equal(unlockBtn.classList.contains("door-open"), false);
+
 // The latest recognized face fills the video frame while no call is active
 const poster = card.shadowRoot.getElementById("video-poster");
 const posterCaption = card.shadowRoot.getElementById("poster-caption");
@@ -270,6 +286,25 @@ await card._unlockDoor();
 assert.equal(
   JSON.stringify(serviceCalls[0]),
   JSON.stringify(["lock", "unlock", { entity_id: "lock.lobby" }])
+);
+
+// 4b. Unlock button reports missing lock_entity without calling lock.unlock
+const missingLockCard = new CardClass();
+missingLockCard.setConfig({ dev_sn: "SN_MISSING", lock_entity: "lock.missing" });
+let missingServiceCalls = 0;
+missingLockCard.hass = {
+  states: {},
+  callWS: async () => ({ history_days: 3, items: [] }),
+  callService: async () => {
+    missingServiceCalls += 1;
+  },
+};
+await new Promise((r) => setTimeout(r, 10));
+await missingLockCard._unlockDoor();
+assert.equal(missingServiceCalls, 0);
+assert.equal(
+  missingLockCard.shadowRoot.getElementById("status").textContent,
+  "Lock entity not found: lock.missing"
 );
 
 // 5. Video call -> stream subscribe -> mic toggle -> hang up

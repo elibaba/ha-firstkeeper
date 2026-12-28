@@ -77,6 +77,7 @@ class FirstKeeperIntercomCard extends HTMLElement {
     }
 
     this._updateBadges();
+    this._updateLockButton();
   }
 
   disconnectedCallback() {
@@ -332,7 +333,11 @@ class FirstKeeperIntercomCard extends HTMLElement {
   }
 
   async _unlockDoor() {
-    if (!this._config.lock_entity) return;
+    if (!this._config.lock_entity || !this._hass) return;
+    if (!this._hass.states?.[this._config.lock_entity]) {
+      this._setStatus(`Lock entity not found: ${this._config.lock_entity}`);
+      return;
+    }
     this._setStatus("Unlocking...");
     try {
       await this._hass.callService("lock", "unlock", {
@@ -360,6 +365,18 @@ class FirstKeeperIntercomCard extends HTMLElement {
       this._hass.states[this._config.ring_entity]?.state === "on";
     card.classList.toggle("ringing", Boolean(ringing));
     badge.style.display = ringing ? "inline-block" : "none";
+  }
+
+  _updateLockButton() {
+    const unlockBtn = this.shadowRoot?.getElementById("btn-unlock");
+    if (!unlockBtn) return;
+    const state =
+      this._config.lock_entity && this._hass
+        ? this._hass.states?.[this._config.lock_entity]?.state
+        : null;
+    const isOpen = state === "unlocked" || state === "open";
+    unlockBtn.textContent = isOpen ? "Door Open" : "Unlock Door";
+    unlockBtn.classList.toggle("door-open", isOpen);
   }
 
   _updateControls() {
@@ -570,6 +587,10 @@ class FirstKeeperIntercomCard extends HTMLElement {
         button.danger {
           background: #d32f2f;
         }
+        button.door-open {
+          background: var(--success-color, #2e7d32);
+          color: #fff;
+        }
         button.secondary {
           background: var(--secondary-background-color, #444);
           color: var(--primary-text-color, #fff);
@@ -702,6 +723,7 @@ class FirstKeeperIntercomCard extends HTMLElement {
 
     this._renderHistory();
     this._updateBadges();
+    this._updateLockButton();
     this._updateControls();
   }
 

@@ -13,7 +13,7 @@ An unofficial Home Assistant custom integration and bundled Lovelace card for **
   * Live on-demand intercom video and two-way audio using Tencent Cloud TRTC (`trtc-js-sdk` v4), played unmuted with tap-to-resume fallback if browser autoplay is blocked.
   * Click the video during a call to enlarge it into a full-window modal overlay, with transparent volume (`−` / `+`) and close controls overlaid on top of the picture.
   * Shows the last recognized face (with name and timestamp) in the video frame while idle, or a static `"Intercom"` poster image when no recognized face snapshot is available.
-  * Theme-matched **Talk** button (using your Home Assistant primary theme color), visual `RINGING` badge and highlight border when someone calls your panel, one-tap **Unlock Door** button, and scrollable Face ID thumbnail strip with click-to-enlarge modal preview.
+  * Theme-matched **Talk** button (using your Home Assistant primary theme color), visual `RINGING` badge and highlight border when someone calls your panel, one-tap **Unlock Door** button (which switches to **"Door Open"** while the lock entity is unlocked and returns to **"Unlock Door"** once it relocks), and scrollable Face ID thumbnail strip with click-to-enlarge modal preview.
 * **Token Expiry Alerts:** Creates a Home Assistant Repairs issue when the access token expires so you can log in again from the UI without restarting.
 
 ---
@@ -180,7 +180,7 @@ trtc_sdk_url: /local/vendor/trtc.js  # Or https://cdn.jsdelivr.net/npm/trtc-js-s
 | `type` | Yes | (none) | Must be `custom:firstkeeper-intercom-card`. |
 | `dev_sn` | Yes | (none) | Device serial number (`devSn`) of the intercom panel. |
 | `title` | No | `"Intercom"` | Card header title. |
-| `lock_entity` | No | `null` | Entity ID of the `lock` entity; when set, displays the **Unlock Door** button. |
+| `lock_entity` | No | `null` | Entity ID of the `lock` entity; when set, displays the **Unlock Door** button (shows **"Door Open"** while unlocked and returns to **"Unlock Door"** when locked again). |
 | `ring_entity` | No | `null` | Entity ID of the `binary_sensor` (`Ringing`); shows the `RINGING` badge and red border when `on`. |
 | `face_sensor` | No | `null` | Entity ID of `sensor.<door>_last_face`; triggers automatic refresh of the Face ID strip when a new face arrives. |
 | `trtc_sdk_url` | No | `"/local/vendor/trtc.js"` | URL to Tencent `trtc-js-sdk` v4 script (`window.TRTC`). |
