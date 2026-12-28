@@ -56,8 +56,8 @@ class MockElement {
     this.listeners[type] = this.listeners[type] || [];
     this.listeners[type].push(fn);
   }
-  click() {
-    for (const fn of this.listeners.click || []) fn();
+  click(evt = { stopPropagation() {} }) {
+    for (const fn of this.listeners.click || []) fn(evt);
   }
 }
 
@@ -85,6 +85,7 @@ class MockShadowRoot {
       "modal-caption",
       "video-wrap",
       "video-overlay",
+      "play-prompt",
       "vol-down",
       "vol-up",
       "vol-level",
@@ -121,12 +122,20 @@ class MockHTMLElement {
 
 const definedElements = new Map();
 const trtcCalls = [];
+let playBehavior = () => Promise.resolve();
 const mockStream = {
+  handlers: {},
+  on(evt, fn) {
+    this.handlers[evt] = fn;
+  },
   setAudioVolume: (v) => trtcCalls.push(["setAudioVolume", v]),
   initialize: async () => trtcCalls.push("stream.initialize"),
   play: (container) => {
     trtcCalls.push(["stream.play", Boolean(container)]);
-    return Promise.resolve();
+    return playBehavior();
+  },
+  resume: async () => {
+    trtcCalls.push("stream.resume");
   },
   close: () => trtcCalls.push("stream.close"),
 };
@@ -157,7 +166,7 @@ const sandbox = {
   window: {
     TRTC: {
       createClient: (opts) => {
-        trtcCalls.push(["createClient", opts.sdkAppId, opts.userId]);
+        trtcCalls.push(["createClient", opts.sdkAppId, opts.userId, opts.enableAutoPlayDialog]);
         return mockClient;
       },
       createStream: (opts) => {
@@ -311,8 +320,14 @@ assert.equal(
 await card._startVideo();
 assert.equal(card._inCall, true);
 assert.equal(card.shadowRoot.getElementById("btn-stop").style.display, "inline-flex");
+assert.equal(
+  trtcCalls.find((c) => Array.isArray(c) && c[0] === "createClient")[3],
+  false
+);
 mockClient.handlers["stream-subscribed"]({ stream: mockStream });
+await new Promise((r) => setTimeout(r, 10));
 assert.equal(card.shadowRoot.getElementById("status").textContent, "Connected");
+assert.equal(card.shadowRoot.getElementById("play-prompt").style.display, "none");
 
 // The poster is hidden during a call
 assert.equal(card.shadowRoot.getElementById("video-poster").style.display, "none");
@@ -345,6 +360,7 @@ assert.equal(card.shadowRoot.getElementById("btn-mic").textContent, "Mute Mic");
 await card._stopVideo();
 assert.equal(card.shadowRoot.getElementById("video-wrap").classList.contains("expanded"), false);
 assert.equal(card.shadowRoot.getElementById("video-overlay").style.display, "none");
+assert.equal(card.shadowRoot.getElementById("play-prompt").style.display, "none");
 card.shadowRoot.getElementById("video-wrap").click();
 assert.equal(card.shadowRoot.getElementById("video-wrap").classList.contains("expanded"), false);
 assert.equal(card._inCall, false);
@@ -352,6 +368,39 @@ assert.equal(card.shadowRoot.getElementById("video-poster").style.display, "bloc
 assert.equal(card._micOn, false);
 assert.ok(trtcCalls.some((c) => Array.isArray(c) && c[0] === "client.join" && c[1] === 42));
 assert.ok(trtcCalls.includes("client.leave"));
+
+// 5b. Mobile WebView autoplay block (play rejection + async 0x4043 stream error)
+playBehavior = () => Promise.reject(Object.assign(new Error("NotAllowedError"), { name: "NotAllowedError" }));
+await card._startVideo();
+mockClient.handlers["stream-subscribed"]({ stream: mockStream });
+await new Promise((r) => setTimeout(r, 10));
+assert.equal(sr.getElementById("play-prompt").style.display, "flex");
+assert.equal(sr.getElementById("status").textContent, "Tap the video to play with sound");
+
+const resumesBefore = trtcCalls.filter((c) => c === "stream.resume").length;
+let stopped = false;
+sr.getElementById("play-prompt").click({ stopPropagation: () => { stopped = true; } });
+await new Promise((r) => setTimeout(r, 10));
+assert.equal(stopped, true);
+assert.equal(sr.getElementById("video-wrap").classList.contains("expanded"), false);
+assert.equal(trtcCalls.filter((c) => c === "stream.resume").length, resumesBefore + 1);
+assert.equal(sr.getElementById("play-prompt").style.display, "none");
+assert.equal(sr.getElementById("status").textContent, "Connected");
+
+// Async TRTC 0x4043 PLAY_NOT_ALLOWED stream error also surfaces the inline prompt
+mockStream.handlers.error({ getCode: () => 0x4043 });
+assert.equal(sr.getElementById("play-prompt").style.display, "flex");
+sr.getElementById("play-prompt").click();
+await new Promise((r) => setTimeout(r, 10));
+assert.equal(trtcCalls.filter((c) => c === "stream.resume").length, resumesBefore + 2);
+assert.equal(sr.getElementById("play-prompt").style.display, "none");
+
+// Hanging up while prompt is visible clears it
+mockStream.handlers.error({ code: "PLAY_NOT_ALLOWED" });
+assert.equal(sr.getElementById("play-prompt").style.display, "flex");
+await card._stopVideo();
+assert.equal(sr.getElementById("play-prompt").style.display, "none");
+playBehavior = () => Promise.resolve();
 
 // The Talk button uses the theme primary colour, not the grey secondary style
 assert.ok(card.shadowRoot.innerHTML.includes('<button id="btn-mic" style="display:none;">Talk</button>'));

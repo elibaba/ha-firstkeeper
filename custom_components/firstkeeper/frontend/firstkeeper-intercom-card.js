@@ -125,6 +125,18 @@ class FirstKeeperIntercomCard extends HTMLElement {
 
   async _startVideo() {
     if (this._inCall) return;
+    // Warm up WebAudio synchronously inside the tap handler for mobile WebViews.
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        this._audioCtx = this._audioCtx || new AudioCtx();
+        if (this._audioCtx.state === "suspended") {
+          this._audioCtx.resume?.().catch?.(() => {});
+        }
+      }
+    } catch (e) {
+      // Ignore if WebAudio is unavailable.
+    }
     this._setStatus("Requesting intercom stream...");
     try {
       const TRTC = await this._ensureTrtcSdk();
@@ -138,6 +150,7 @@ class FirstKeeperIntercomCard extends HTMLElement {
         sdkAppId: creds.sdkAppId,
         userId: String(creds.userId),
         userSig: creds.userSig,
+        enableAutoPlayDialog: false,
       });
       this._client = client;
       this._userId = String(creds.userId);
@@ -153,26 +166,26 @@ class FirstKeeperIntercomCard extends HTMLElement {
         if (container) {
           container.innerHTML = "";
           this._remoteStream = evt.stream;
-          this._setStatus("Connected");
-          // Browsers may block autoplay; let a tap on the video resume it.
-          Promise.resolve(evt.stream.play(container, { objectFit: "contain", muted: false }))
-            .then(() => this._applyVolume())
-            .catch(() => {
-            this._setStatus("Tap the video to start playback");
-            container.addEventListener(
-              "click",
-              () => {
-                Promise.resolve(evt.stream.resume())
-                  .then(() => {
-                    this._applyVolume();
-                    this._setStatus("Connected");
-                  })
-                  .catch(() => {});
-              },
-              { once: true }
-            );
+          evt.stream.on?.("error", (err) => {
+            const code = err?.getCode?.() ?? err?.code;
+            if (
+              code === 0x4043 ||
+              code === "PLAY_NOT_ALLOWED" ||
+              err?.name === "NotAllowedError"
+            ) {
+              this._showPlayPrompt();
+            }
           });
-          this._applyVolume();
+          // Mobile WebViews may block autoplay after async signaling; surface an inline tap prompt.
+          Promise.resolve(evt.stream.play(container, { objectFit: "contain", muted: false }))
+            .then(() => {
+              this._hidePlayPrompt();
+              this._applyVolume();
+              this._setStatus("Connected");
+            })
+            .catch(() => {
+              this._showPlayPrompt();
+            });
         }
       });
 
@@ -235,6 +248,7 @@ class FirstKeeperIntercomCard extends HTMLElement {
       this._inCall = false;
       this._micOn = false;
       this._remoteStream = null;
+      this._hidePlayPrompt();
       this._setExpanded(false);
       const container = this.shadowRoot?.getElementById("remote-video");
       if (container) container.innerHTML = "";
@@ -307,6 +321,40 @@ class FirstKeeperIntercomCard extends HTMLElement {
     wrap.classList.toggle("expanded", this._expanded);
     const closeBtn = this.shadowRoot.getElementById("video-close");
     if (closeBtn) closeBtn.style.display = this._expanded ? "inline-flex" : "none";
+  }
+
+  _showPlayPrompt() {
+    this._playBlocked = true;
+    const prompt = this.shadowRoot?.getElementById("play-prompt");
+    if (prompt) prompt.style.display = "flex";
+    this._setStatus("Tap the video to play with sound");
+  }
+
+  _hidePlayPrompt() {
+    this._playBlocked = false;
+    const prompt = this.shadowRoot?.getElementById("play-prompt");
+    if (prompt) prompt.style.display = "none";
+  }
+
+  _resumePlayback() {
+    if (!this._remoteStream) return;
+    const volume = typeof this._volume === "number" ? this._volume : 1;
+    const container = this.shadowRoot?.getElementById("remote-video");
+    const media = container?.querySelectorAll?.("audio, video") || [];
+    for (const el of media) {
+      el.muted = false;
+      el.volume = volume;
+      Promise.resolve(el.play?.()).catch(() => {});
+    }
+    Promise.resolve(this._remoteStream.resume?.())
+      .then(() => {
+        this._hidePlayPrompt();
+        this._applyVolume();
+        this._setStatus("Connected");
+      })
+      .catch((err) => {
+        this._setStatus(`Playback failed: ${err?.message || err}`);
+      });
   }
 
   _changeVolume(delta) {
@@ -535,12 +583,32 @@ class FirstKeeperIntercomCard extends HTMLElement {
           overflow: hidden;
           text-overflow: ellipsis;
         }
+        #play-prompt {
+          display: none;
+          position: absolute;
+          inset: 0;
+          z-index: 3;
+          align-items: center;
+          justify-content: center;
+          background: rgba(0, 0, 0, 0.4);
+          border-radius: 8px;
+          cursor: pointer;
+        }
+        .play-prompt-pill {
+          padding: 10px 18px;
+          border-radius: 999px;
+          background: var(--primary-color, #03a9f4);
+          color: var(--text-primary-color, #fff);
+          font-weight: 600;
+          font-size: 0.95rem;
+          box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+        }
         #video-overlay {
           display: none;
           position: absolute;
           top: 8px;
           right: 8px;
-          z-index: 2;
+          z-index: 4;
           align-items: center;
           gap: 6px;
           padding: 4px 6px;
@@ -674,6 +742,9 @@ class FirstKeeperIntercomCard extends HTMLElement {
           <div id="remote-video"></div>
           <img id="video-poster" alt="Last recognized face" />
           <div id="poster-caption"></div>
+          <div id="play-prompt" role="button" tabindex="0">
+            <span class="play-prompt-pill">Tap to Play with Sound</span>
+          </div>
           <div id="video-overlay">
             <button id="vol-down" title="Volume down" aria-label="Volume down">&minus;</button>
             <span id="vol-level">100%</span>
@@ -705,6 +776,10 @@ class FirstKeeperIntercomCard extends HTMLElement {
     this.shadowRoot.getElementById("btn-mic").addEventListener("click", () => this._toggleMic());
     this.shadowRoot.getElementById("video-wrap").addEventListener("click", () => {
       if (this._inCall) this._setExpanded(!this._expanded);
+    });
+    this.shadowRoot.getElementById("play-prompt").addEventListener("click", (e) => {
+      e?.stopPropagation?.();
+      this._resumePlayback();
     });
     this.shadowRoot.getElementById("video-overlay").addEventListener("click", (e) => {
       e?.stopPropagation?.();

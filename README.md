@@ -195,7 +195,7 @@ trtc_sdk_url: /local/vendor/trtc.js  # Or https://cdn.jsdelivr.net/npm/trtc-js-s
   * Verify `/config/www/vendor/trtc.js` exists and is reachable at `/local/vendor/trtc.js` in your browser.
   * Ensure you downloaded **`trtc-js-sdk` v4** (not `trtc-sdk-v5`).
 * **Talk (microphone) button fails:** Modern browsers block microphone access (`getUserMedia`) on non-HTTPS origins (except `localhost`). Access Home Assistant over **HTTPS** to use two-way audio.
-* **No audio when watching video:** If your browser blocks unmuted autoplay, the card status shows `Tap the video to start playback`. Tap the video area to resume playback with audio.
+* **No audio when watching video (or autoplay blocked in mobile app):** When a browser or mobile WebView blocks unmuted autoplay, the card displays a **Tap to Play with Sound** overlay on top of the video; tap it to resume video and audio cleanly. In the Home Assistant Android Companion App, you can also enable **Settings → Companion App → Autoplay Videos** so live video and sound start in one tap without the extra prompt.
 * **Custom element doesn't exist (`firstkeeper-intercom-card`):** Confirm the integration config entry is loaded without errors, then hard-refresh your browser or clear the HA Companion App frontend cache.
 * **Live video user id:** The TRTC user id is read from the signature that ThinMoo returns for the call, with the account id from login as a fallback. If neither is available, **Watch Video** reports that the TRTC user id could not be determined.
 * **Panels with several relays:** Doors that share one panel serial number (`devSn`) with different relay numbers are not fully supported yet. Only the `lock` entities are unique per relay.
