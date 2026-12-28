@@ -1105,3 +1105,24 @@ async def test_coordinator_pruning_and_null_event_type(ha_env):
     assert parsed is not None and parsed.tzinfo is not None
     assert coord_mod._parse_event_type("21") == 21
     assert coord_mod._parse_event_type("abc") == -1
+
+
+def test_brand_icons():
+    import struct
+
+    brand_dir = REPO_ROOT / "custom_components" / "firstkeeper" / "brand"
+    expected_sizes = {
+        "icon.png": (256, 256),
+        "icon@2x.png": (512, 512),
+        "dark_icon.png": (256, 256),
+        "dark_icon@2x.png": (512, 512),
+    }
+    actual_files = {p.name for p in brand_dir.iterdir() if p.is_file()}
+    assert actual_files == set(expected_sizes)
+
+    for filename, expected_dims in expected_sizes.items():
+        raw = (brand_dir / filename).read_bytes()
+        assert raw[:8] == b"\x89PNG\r\n\x1a\n"
+        width, height, _bit_depth, color_type = struct.unpack(">IIBB", raw[16:26])
+        assert (width, height) == expected_dims
+        assert color_type == 6  # RGBA with transparency
