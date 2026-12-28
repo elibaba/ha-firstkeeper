@@ -14,14 +14,14 @@ An unofficial Home Assistant custom integration and bundled Lovelace card for **
   * Visual `RINGING` badge and highlight border when someone calls your panel.
   * One-tap **Unlock Door** button.
   * Scrollable Face ID history thumbnail strip with click-to-enlarge modal preview.
-* **Token Expiry Alerts:** Creates a Home Assistant Repairs issue when the `access_token` expires so you can update it via the UI without restarting.
+* **Token Expiry Alerts:** Creates a Home Assistant Repairs issue when the access token expires so you can log in again from the UI without restarting.
 
 ---
 
 ## Requirements
 
 * **Home Assistant:** `2026.1.0` or newer (as specified in `hacs.json`).
-* **ThinMoo FirstKeeper Account & Access Token:** An active `accessToken` captured from the FirstKeeper mobile app (see [Obtaining Your Access Token](#obtaining-your-access-token)).
+* **ThinMoo FirstKeeper Account:** Your FirstKeeper email and password. Setting up the integration signs the mobile app out (see [Logging In and the Mobile App](#2-logging-in-and-the-mobile-app)).
 * **For Live Video & Audio in the Card:**
   * Tencent **`trtc-js-sdk` v4** (`trtc.js`), hosted locally at `/config/www/vendor/trtc.js` (or via a custom `trtc_sdk_url`). Note that **v4 is required**; `trtc-sdk-v5` uses a different API and is not compatible with the card.
   * **HTTPS** on Home Assistant if you want to use the two-way audio **Talk** button (browsers require a secure context for `navigator.mediaDevices.getUserMedia`).
@@ -47,18 +47,24 @@ An unofficial Home Assistant custom integration and bundled Lovelace card for **
 
 ---
 
-## 2. Obtaining Your Access Token
+## 2. Logging In and the Mobile App
 
-ThinMoo enforces a **single active session** per account. If Home Assistant logs in directly with your email and password, ThinMoo invalidates the mobile app session and signs you out on your phone.
+The integration logs in with your FirstKeeper **email and password** during setup, captures the access token that ThinMoo returns, and uses that token for all later requests.
 
-To avoid signing out the FirstKeeper mobile app, this integration authenticates using your existing `access_token` (`allow_auto_login` is disabled by default):
+> **Important:** ThinMoo allows only **one active session per account**. Logging in from Home Assistant **signs the FirstKeeper mobile app out**.
 
-1. Install an HTTPS inspection proxy on your phone or computer (such as **Proxyman**, **Charles Proxy**, or **mitmproxy**) and trust its root certificate on your phone.
-2. Open the **FirstKeeper** mobile app while capturing traffic.
-3. Inspect any authenticated API request to `https://fk-app-api.thinmoo.com` (for example `/appUser/app/getCommunityList` or `/sqDoor/app/getDoorRole`).
-4. Copy the `accessToken` query/form parameter value.
+What this means in practice:
 
-When the token eventually expires, Home Assistant will raise a **Repair** warning under **Settings → System → Repairs**. Capture a fresh `accessToken` and update it via **Settings → Devices & Services → ThinMoo FirstKeeper → ⋮ → Reconfigure**.
+* After you set up the integration, the mobile app is signed out. You have to log in to the app again if you want to use it.
+* Logging in to the mobile app again invalidates the token that Home Assistant holds. The integration stops updating and raises a **Repair** under **Settings → System → Repairs**.
+* To renew the token, go to **Settings → Devices & Services → ThinMoo FirstKeeper → ⋮ → Reconfigure** and log in again. This signs the mobile app out once more, so you have to log back in on the phone whenever the token is renewed.
+* Home Assistant and the mobile app cannot both stay signed in with the same account. If ThinMoo lets you create a second account with access to the same doors, use a dedicated account for Home Assistant.
+
+Your email, password, and the current access token are stored in the Home Assistant config entry (`/config/.storage/core.config_entries`), like other integrations that use credentials.
+
+### Automatic login (optional)
+
+The option **Log in again automatically when the access token expires** is off by default. When it is on, Home Assistant logs in again by itself as soon as the token stops working, so the integration keeps running without a Repair. The cost is that Home Assistant takes the session back every time you log in on the phone, which signs the mobile app out again within seconds. Turn it on only if you rarely or never use the mobile app.
 
 ---
 
@@ -70,8 +76,9 @@ When the token eventually expires, Home Assistant will raise a **Repair** warnin
 
 | Field | Required | Default | Range / Notes |
 | --- | --- | --- | --- |
-| **Access token** | Yes | (none) | Your ThinMoo `accessToken` string. |
-| **Email (optional)** | No | `""` | Optional label used as fallback entry title if the community name is empty. |
+| **Email** | Yes | (none) | Your FirstKeeper account email. |
+| **Password** | Yes | (none) | Your FirstKeeper account password. |
+| **Log in again automatically when the access token expires** | No | Off | See [Automatic login](#automatic-login-optional). |
 | **Face ID history retention (days)** | No | `3` | `1` to `14` days of local Face ID logs and cached `.jpg` snapshots. |
 | **Log poll interval (seconds)** | No | `15` | `5` to `120` seconds between `/accEventlog/app/getOpenDoorLog` polls. |
 | **Ring poll interval (seconds)** | No | `5` | `4` to `60` seconds between `/appUserSdk/getLateCallingPushMsg` polls. |
@@ -183,13 +190,13 @@ trtc_sdk_url: /local/vendor/trtc.js
 
 ## Troubleshooting & Limitations
 
-* **Repairs shows "FirstKeeper token expired":** Your `access_token` is no longer valid (usually because it expired or you signed in elsewhere). Capture a fresh `accessToken` from the mobile app and update it via **Settings → Devices & Services → ThinMoo FirstKeeper → ⋮ → Reconfigure**.
+* **Repairs shows "FirstKeeper access token expired":** The token is no longer valid, usually because you logged in on the mobile app. Log in again via **Settings → Devices & Services → ThinMoo FirstKeeper → ⋮ → Reconfigure**. This signs the mobile app out.
 * **Video shows `Could not load /local/vendor/trtc.js` or fails to join:**
   * Verify `/config/www/vendor/trtc.js` exists and is reachable at `/local/vendor/trtc.js` in your browser.
   * Ensure you downloaded **`trtc-js-sdk` v4** (not `trtc-sdk-v5`).
 * **Talk (microphone) button fails:** Modern browsers block microphone access (`getUserMedia`) on non-HTTPS origins (except `localhost`). Access Home Assistant over **HTTPS** to use two-way audio.
 * **Custom element doesn't exist (`firstkeeper-intercom-card`):** Confirm the integration config entry is loaded without errors, then hard-refresh your browser or clear the HA Companion App frontend cache.
-* **Live video with token only setups:** The integration never logs in, so it reads the TRTC user id from the signature that ThinMoo returns for the call. If ThinMoo changes that signature format, **Watch Video** reports that the TRTC user id could not be determined.
+* **Live video user id:** The TRTC user id is read from the signature that ThinMoo returns for the call, with the account id from login as a fallback. If neither is available, **Watch Video** reports that the TRTC user id could not be determined.
 * **Panels with several relays:** Doors that share one panel serial number (`devSn`) with different relay numbers are not fully supported yet. Only the `lock` entities are unique per relay.
 * **Single community scope:** Currently selects the first community returned by ThinMoo (`communities[0]`).
 * **Cloud polling:** Doorbell rings and Face ID logs rely on cloud polling (`ring_interval` and `log_interval`), so notifications may lag by a few seconds depending on your configured intervals.

@@ -140,6 +140,22 @@ def _install_ha_stubs(tmp_storage_root: Path):
     aiohttp_client_mod = types.ModuleType("homeassistant.helpers.aiohttp_client")
     aiohttp_client_mod.async_get_clientsession = MagicMock()
 
+    selector_mod = types.ModuleType("homeassistant.helpers.selector")
+    class TextSelectorType:
+        TEXT = "text"
+        PASSWORD = "password"
+    class TextSelectorConfig(dict):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+    class TextSelector:
+        def __init__(self, config=None):
+            self.config = config or {}
+        def __call__(self, value):
+            return str(value)
+    selector_mod.TextSelectorType = TextSelectorType
+    selector_mod.TextSelectorConfig = TextSelectorConfig
+    selector_mod.TextSelector = TextSelector
+
     typing_mod = types.ModuleType("homeassistant.helpers.typing")
     typing_mod.ConfigType = dict
 
@@ -329,6 +345,7 @@ def _install_ha_stubs(tmp_storage_root: Path):
         "homeassistant.exceptions": exc_mod,
         "homeassistant.helpers": helpers_mod,
         "homeassistant.helpers.aiohttp_client": aiohttp_client_mod,
+        "homeassistant.helpers.selector": selector_mod,
         "homeassistant.helpers.typing": typing_mod,
         "homeassistant.helpers.device_registry": dr_mod,
         "homeassistant.helpers.entity_platform": ep_mod,
@@ -743,15 +760,21 @@ async def test_config_flow_user_and_reconfigure(ha_env, monkeypatch):
 
     class FakeClient:
         mode = "ok"
+        logins = []
         def __init__(self, **kwargs):
-            pass
-        async def async_get_communities(self):
+            self.kwargs = kwargs
+            self.access_token = None
+            self.user_id = None
+        async def async_login(self):
+            FakeClient.logins.append((self.kwargs["email"], self.kwargs["password"]))
             if self.mode == "auth":
-                raise api_mod.FirstKeeperAuthError("bad")
+                raise api_mod.FirstKeeperAuthError("bad credentials")
             if self.mode == "conn":
                 raise api_mod.FirstKeeperError("down")
-            if self.mode == "empty":
-                return []
+            self.access_token = f"tok_{len(FakeClient.logins)}"
+            self.user_id = 4242
+            return {"accessToken": self.access_token, "id": self.user_id}
+        async def async_get_communities(self):
             return [{"id": 1, "name": "My Home"}]
         async def async_get_doors(self):
             if self.mode == "no_doors":
@@ -762,39 +785,54 @@ async def test_config_flow_user_and_reconfigure(ha_env, monkeypatch):
 
     flow = cf_mod.FirstKeeperConfigFlow()
     flow.hass = ha_env
+    base = {"email": " e@x.com ", "password": "pw", "history_days": 5, "log_interval": 20, "ring_interval": 6}
 
-    # Show initial form
     form = await flow.async_step_user(None)
     assert form["type"] == "form"
 
-    # Error paths
     FakeClient.mode = "auth"
-    res = await flow.async_step_user({"access_token": "t", "email": "", "history_days": 3, "log_interval": 15, "ring_interval": 5})
+    res = await flow.async_step_user(dict(base))
     assert res["errors"]["base"] == "invalid_auth"
 
     FakeClient.mode = "conn"
-    res = await flow.async_step_user({"access_token": "t", "email": "", "history_days": 3, "log_interval": 15, "ring_interval": 5})
+    res = await flow.async_step_user(dict(base))
     assert res["errors"]["base"] == "cannot_connect"
 
     FakeClient.mode = "no_doors"
-    res = await flow.async_step_user({"access_token": "t", "email": "", "history_days": 3, "log_interval": 15, "ring_interval": 5})
+    res = await flow.async_step_user(dict(base))
     assert res["errors"]["base"] == "no_doors"
 
-    # Happy path
+    # Happy path: logs in with email and password and stores the captured token
     FakeClient.mode = "ok"
-    res = await flow.async_step_user({"access_token": " tok ", "email": "e@x.com", "history_days": 5, "log_interval": 20, "ring_interval": 6})
+    res = await flow.async_step_user(dict(base))
     assert res["type"] == "create_entry"
     assert res["title"] == "My Home"
-    assert res["data"]["access_token"] == "tok"
+    assert FakeClient.logins[-1] == ("e@x.com", "pw")
+    assert res["data"]["email"] == "e@x.com"
+    assert res["data"]["password"] == "pw"
+    assert res["data"]["access_token"].startswith("tok_")
+    assert res["data"]["user_id"] == 4242
     assert res["data"]["allow_auto_login"] is False
 
-    # Reconfigure
+    # Reconfigure logs in again and replaces the token
     ce_mod = sys.modules["homeassistant.config_entries"]
     entry = ce_mod.ConfigEntry(entry_id="e1", data=res["data"])
     flow._get_reconfigure_entry = lambda: entry
-    reconf = await flow.async_step_reconfigure({"access_token": " new_tok "})
+    old_token = res["data"]["access_token"]
+
+    FakeClient.mode = "auth"
+    bad = await flow.async_step_reconfigure({"email": "e@x.com", "password": "wrong"})
+    assert bad["errors"]["base"] == "invalid_auth"
+
+    FakeClient.mode = "ok"
+    reconf = await flow.async_step_reconfigure(
+        {"email": "e@x.com", "password": "pw2", "allow_auto_login": True}
+    )
     assert reconf["type"] == "abort"
-    assert reconf["data"]["access_token"] == "new_tok"
+    assert reconf["data"]["access_token"] != old_token
+    assert reconf["data"]["password"] == "pw2"
+    assert reconf["data"]["allow_auto_login"] is True
+    assert reconf["data"]["history_days"] == 5
 
 
 # ---------------------------------------------------------------------------
@@ -965,6 +1003,13 @@ async def test_setup_and_unload_entry(ha_env, monkeypatch):
     ha_env.config_entries.async_forward_entry_setups.assert_awaited_once_with(
         entry, const.PLATFORMS
     )
+
+    # A renewed token is written back to the config entry
+    api = ha_env.data[const.DOMAIN]["ent_setup"]["api"]
+    api._token_callback("tok_renewed", 4242)
+    saved = ha_env.config_entries.async_update_entry.call_args.kwargs["data"]
+    assert saved[const.CONF_ACCESS_TOKEN] == "tok_renewed"
+    assert saved[const.CONF_USER_ID] == 4242
 
     assert await init_mod.async_unload_entry(ha_env, entry) is True
     assert init_mod.CARD_URL not in fe_mod._urls

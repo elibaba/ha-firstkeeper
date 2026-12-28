@@ -15,7 +15,7 @@ from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_
 from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.components.http.auth import async_sign_path
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
@@ -28,6 +28,7 @@ from .const import (
     CONF_LOG_INTERVAL,
     CONF_PASSWORD,
     CONF_RING_INTERVAL,
+    CONF_USER_ID,
     DEFAULT_ALLOW_AUTO_LOGIN,
     DEFAULT_HISTORY_DAYS,
     DEFAULT_LOG_INTERVAL,
@@ -189,6 +190,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         domain_data["_registered"] = True
 
     session = async_get_clientsession(hass)
+
+    @callback
+    def _save_token(token: str, user_id: Any) -> None:
+        """Persist a renewed token so it survives a restart."""
+        hass.config_entries.async_update_entry(
+            entry,
+            data={**entry.data, CONF_ACCESS_TOKEN: token, CONF_USER_ID: user_id},
+        )
+
     api = FirstKeeperApiClient(
         session=session,
         email=entry.data.get(CONF_EMAIL, ""),
@@ -197,6 +207,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         allow_auto_login=entry.data.get(
             CONF_ALLOW_AUTO_LOGIN, DEFAULT_ALLOW_AUTO_LOGIN
         ),
+        user_id=entry.data.get(CONF_USER_ID),
+        token_callback=_save_token,
     )
 
     log_coord = FirstKeeperLogCoordinator(

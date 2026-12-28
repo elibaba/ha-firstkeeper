@@ -3,31 +3,39 @@
     "step": {
       "user": {
         "title": "ThinMoo FirstKeeper",
+        "description": "Log in with your FirstKeeper account. ThinMoo allows one session per account, so this signs the FirstKeeper mobile app out.",
         "data": {
-          "access_token": "Access token",
-          "email": "Email (optional)",
+          "email": "Email",
+          "password": "Password",
+          "allow_auto_login": "Log in again automatically when the access token expires",
           "history_days": "Face ID history retention (days)",
           "log_interval": "Log poll interval (seconds)",
           "ring_interval": "Ring poll interval (seconds)"
+        },
+        "data_description": {
+          "allow_auto_login": "If enabled, Home Assistant takes the session back every time you log in on the mobile app, which signs the app out again within seconds."
         }
       },
       "reconfigure": {
-        "title": "Update FirstKeeper Token",
+        "title": "Log in to FirstKeeper again",
+        "description": "Logging in renews the access token and signs the FirstKeeper mobile app out.",
         "data": {
-          "access_token": "Access token"
+          "email": "Email",
+          "password": "Password",
+          "allow_auto_login": "Log in again automatically when the access token expires"
         }
       }
     },
     "error": {
-      "invalid_auth": "Invalid or expired access token",
+      "invalid_auth": "Login failed. Check the email and password.",
       "cannot_connect": "Unable to connect to ThinMoo API",
       "no_doors": "No authorized doors found for this account"
     }
   },
   "issues": {
     "auth_expired": {
-      "title": "FirstKeeper token expired",
-      "description": "Reconfigure the integration with a fresh access token. Automatic login is disabled to avoid signing out the mobile app."
+      "title": "FirstKeeper access token expired",
+      "description": "The access token is no longer valid, usually because you logged in on the FirstKeeper mobile app. Reconfigure the integration to log in again. This signs the mobile app out."
     }
   }
 }

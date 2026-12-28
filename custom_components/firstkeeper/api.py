@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from collections.abc import Callable
 from datetime import datetime
 import json
 import logging
@@ -82,15 +83,18 @@ class FirstKeeperApiClient:
         password: str = "",
         access_token: str | None = None,
         allow_auto_login: bool = False,
+        user_id: int | str | None = None,
+        token_callback: Callable[[str, Any], None] | None = None,
     ) -> None:
         self._session = session
         self._email = email
         self._password = password
         self._allow_auto_login = allow_auto_login
+        self._token_callback = token_callback
         self._login_lock = asyncio.Lock()
 
         self.access_token: str | None = access_token or None
-        self.user_id: int | None = None
+        self.user_id: int | str | None = user_id or None
         self.phone: str | None = email or None
         self.community_id: int | None = None
         self.company_id: int | None = None
@@ -126,7 +130,7 @@ class FirstKeeperApiClient:
                 await self.async_login()
             else:
                 raise FirstKeeperAuthError(
-                    "No FirstKeeper access token configured; update it in HA Repairs"
+                    "No FirstKeeper access token; reconfigure the integration to log in again"
                 )
 
         used_token = self.access_token
@@ -217,6 +221,8 @@ class FirstKeeperApiClient:
             self.phone = user_data.get("phone")
             if not self.access_token:
                 raise FirstKeeperAuthError("Login response missing accessToken")
+            if self._token_callback is not None:
+                self._token_callback(self.access_token, self.user_id)
             return user_data
 
     async def async_get_communities(self) -> list[dict[str, Any]]:
