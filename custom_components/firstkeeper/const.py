@@ -2,7 +2,7 @@
 
 DOMAIN = "firstkeeper"
 # Keep in sync with manifest.json; used to bust the browser cache for the card.
-INTEGRATION_VERSION = "0.3.0"
+INTEGRATION_VERSION = "0.4.0"
 
 BASE_URL = "https://fk-app-api.thinmoo.com"
 APP_ID = "5daad888078046c5ac2b99594264e0ea"
@@ -16,13 +16,11 @@ CONF_PASSWORD = "password"
 CONF_ACCESS_TOKEN = "access_token"
 CONF_USER_ID = "user_id"
 CONF_ALLOW_AUTO_LOGIN = "allow_auto_login"
-CONF_FORCE_LOGIN = "force_login"
 CONF_LOG_INTERVAL = "log_interval"
 CONF_RING_INTERVAL = "ring_interval"
 CONF_HISTORY_DAYS = "history_days"
 
 DEFAULT_ALLOW_AUTO_LOGIN = False
-DEFAULT_FORCE_LOGIN = False
 DEFAULT_LOG_INTERVAL = 15
 DEFAULT_RING_INTERVAL = 5
 DEFAULT_HISTORY_DAYS = 3

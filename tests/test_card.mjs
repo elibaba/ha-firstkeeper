@@ -194,6 +194,21 @@ card.setConfig({
 assert.equal(card._config.trtc_sdk_url, "/local/vendor/trtc.js");
 assert.equal(card.getCardSize(), 6);
 
+// 1b. Idle card with no history shows static "Intercom" SVG poster instead of black square
+const emptyCard = new CardClass();
+emptyCard.setConfig({ dev_sn: "SN_EMPTY" });
+emptyCard.hass = {
+  states: {},
+  callWS: async () => ({ history_days: 3, items: [] }),
+};
+await new Promise((r) => setTimeout(r, 10));
+const emptyPoster = emptyCard.shadowRoot.getElementById("video-poster");
+const emptyCaption = emptyCard.shadowRoot.getElementById("poster-caption");
+assert.equal(emptyPoster.style.display, "block");
+assert.ok(emptyPoster.src.startsWith("data:image/svg+xml"));
+assert.ok(decodeURIComponent(emptyPoster.src).includes("Intercom"));
+assert.equal(emptyCaption.style.display, "none");
+
 // 2. hass setter loads history & updates ringing badge
 const wsCalls = [];
 const serviceCalls = [];
@@ -306,12 +321,25 @@ assert.ok(trtcCalls.includes("client.leave"));
 // The Talk button uses the theme primary colour, not the grey secondary style
 assert.ok(card.shadowRoot.innerHTML.includes('<button id="btn-mic" style="display:none;">Talk</button>'));
 
-// An expired snapshot link hides the poster and reloads the history once
+// An expired snapshot link falls back to the static "Intercom" poster and reloads history at most once per minute
 const wsBefore = wsCalls.length;
 card.shadowRoot.getElementById("video-poster").onerror();
+assert.equal(card.shadowRoot.getElementById("video-poster").onerror, null);
+assert.equal(wsCalls.length, wsBefore + 1);
+assert.equal(poster.style.display, "block");
+assert.ok(poster.src.startsWith("data:image/svg+xml"));
+assert.ok(decodeURIComponent(poster.src).includes("Intercom"));
+assert.equal(posterCaption.style.display, "none");
+await new Promise((r) => setTimeout(r, 10));
+
+// Even if another snapshot URL fails within 60s, reload is rate-limited
+card._history = [
+  { id: "face2", emp_name: "Bob", event_time: "2026-12-28T10:05:00+00:00", snapshot_url: "/api/firstkeeper/snapshot/face2.jpg?authSig=def" },
+];
+card._updatePoster();
 card.shadowRoot.getElementById("video-poster").onerror();
 assert.equal(wsCalls.length, wsBefore + 1);
-await new Promise((r) => setTimeout(r, 10));
+assert.ok(poster.src.startsWith("data:image/svg+xml"));
 
 // 6. Card picker registration and stub config
 assert.equal(sandbox.window.customCards.length, 1);

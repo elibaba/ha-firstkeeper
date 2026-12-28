@@ -1,5 +1,17 @@
 (() => {
 const FK_CARD_TYPE = "firstkeeper-intercom-card";
+const FK_DEFAULT_POSTER = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">` +
+    `<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">` +
+    `<stop offset="0%" stop-color="#1e242d"/><stop offset="100%" stop-color="#11151b"/>` +
+    `</linearGradient></defs>` +
+    `<rect width="640" height="360" fill="url(#bg)"/>` +
+    `<rect x="288" y="102" width="64" height="86" rx="12" fill="none" stroke="#6c7a89" stroke-width="4"/>` +
+    `<circle cx="320" cy="134" r="14" fill="none" stroke="#6c7a89" stroke-width="4"/>` +
+    `<circle cx="320" cy="166" r="6" fill="#6c7a89"/>` +
+    `<text x="320" y="232" text-anchor="middle" fill="#d0d7de" font-family="system-ui,-apple-system,sans-serif" font-size="32" font-weight="600" letter-spacing="1">Intercom</text>` +
+    `</svg>`
+)}`;
 
 const fkEscapeHtml = (value) =>
   String(value ?? "").replace(
@@ -240,24 +252,39 @@ class FirstKeeperIntercomCard extends HTMLElement {
       : "";
   }
 
-  // While no call is active, show the latest recognized face in the video frame.
+  // While no call is active, show the latest recognized face or a static Intercom poster.
   _updatePoster() {
     const poster = this.shadowRoot?.getElementById("video-poster");
     const caption = this.shadowRoot?.getElementById("poster-caption");
     if (!poster || !caption) return;
-    const latest = this._history.find((item) => item.snapshot_url);
-    if (this._inCall || !latest) {
+    if (this._inCall) {
       poster.style.display = "none";
+      caption.style.display = "none";
+      return;
+    }
+    const latest = this._history.find((item) => item.snapshot_url);
+    if (!latest) {
+      poster.onerror = null;
+      if (this._posterUrl !== FK_DEFAULT_POSTER) {
+        this._posterUrl = FK_DEFAULT_POSTER;
+        poster.alt = "Intercom";
+        poster.src = FK_DEFAULT_POSTER;
+      }
+      poster.style.display = "block";
       caption.style.display = "none";
       return;
     }
     if (this._posterUrl !== latest.snapshot_url) {
       this._posterUrl = latest.snapshot_url;
+      poster.alt = latest.emp_name || "Last recognized face";
       poster.onerror = () => {
-        // Signed snapshot links expire; fetch fresh ones, at most once a minute.
-        poster.style.display = "none";
+        // Signed snapshot links expire; show the static poster and refresh links at most once a minute.
+        poster.onerror = null;
+        this._posterUrl = FK_DEFAULT_POSTER;
+        poster.alt = "Intercom";
+        poster.src = FK_DEFAULT_POSTER;
+        poster.style.display = "block";
         caption.style.display = "none";
-        this._posterUrl = null;
         const now = Date.now();
         if (!this._posterRetryAt || now - this._posterRetryAt > 60000) {
           this._posterRetryAt = now;
@@ -415,6 +442,7 @@ class FirstKeeperIntercomCard extends HTMLElement {
   }
 
   _render() {
+    this._posterUrl = null;
     this.shadowRoot.innerHTML = `
       <style>
         ha-card {

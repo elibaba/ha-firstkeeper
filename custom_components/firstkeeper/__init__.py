@@ -24,14 +24,12 @@ from .const import (
     CONF_ACCESS_TOKEN,
     CONF_ALLOW_AUTO_LOGIN,
     CONF_EMAIL,
-    CONF_FORCE_LOGIN,
     CONF_HISTORY_DAYS,
     CONF_LOG_INTERVAL,
     CONF_PASSWORD,
     CONF_RING_INTERVAL,
     CONF_USER_ID,
     DEFAULT_ALLOW_AUTO_LOGIN,
-    DEFAULT_FORCE_LOGIN,
     DEFAULT_HISTORY_DAYS,
     DEFAULT_LOG_INTERVAL,
     DEFAULT_RING_INTERVAL,
@@ -212,7 +210,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ),
         user_id=entry.data.get(CONF_USER_ID),
         token_callback=_save_token,
-        force_login=entry.data.get(CONF_FORCE_LOGIN, DEFAULT_FORCE_LOGIN),
     )
 
     log_coord = FirstKeeperLogCoordinator(

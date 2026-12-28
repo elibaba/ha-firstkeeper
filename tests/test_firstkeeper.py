@@ -755,25 +755,26 @@ async def test_coordinator_backfill_poll_prune_and_ring(ha_env):
 # config_flow.py tests
 # ---------------------------------------------------------------------------
 
-def flow_client_kwargs(fake_cls):
-    return fake_cls.last_kwargs
-
-
 @pytest.mark.asyncio
-async def test_login_force_flag(ha_env):
+async def test_login_sends_force_flag_and_logs_refusal(ha_env, caplog):
     api_mod = importlib.import_module("custom_components.firstkeeper.api")
     seen = []
 
     def handler(method, url, kwargs):
         seen.append(kwargs["params"]["isForceLogin"])
-        return FakeResponse({"code": 0, "data": {"accessToken": "t", "id": 1}})
+        if len(seen) == 1:
+            return FakeResponse({"code": 0, "data": {"accessToken": "t", "id": 1}})
+        return FakeResponse({"code": 1001, "msg": "bad credentials"})
 
-    for force, expected in ((True, "true"), (False, "false")):
-        client = api_mod.FirstKeeperApiClient(
-            session=FakeSession(handler), email="u@example.com", password="pw", force_login=force
-        )
+    client = api_mod.FirstKeeperApiClient(
+        session=FakeSession(handler), email="u@example.com", password="pw"
+    )
+    await client.async_login()
+    assert seen[-1] == "true"
+
+    with pytest.raises(api_mod.FirstKeeperAuthError):
         await client.async_login()
-        assert seen[-1] == expected
+    assert "FirstKeeper login refused" in caplog.text
 
 
 @pytest.mark.asyncio
@@ -837,8 +838,7 @@ async def test_config_flow_user_and_reconfigure(ha_env, monkeypatch):
     assert res["data"]["access_token"].startswith("tok_")
     assert res["data"]["user_id"] == 4242
     assert res["data"]["allow_auto_login"] is False
-    assert res["data"]["force_login"] is False
-    assert flow_client_kwargs(FakeClient)["force_login"] is False
+    assert "force_login" not in res["data"]
 
     # Reconfigure logs in again and replaces the token
     ce_mod = sys.modules["homeassistant.config_entries"]
@@ -852,10 +852,8 @@ async def test_config_flow_user_and_reconfigure(ha_env, monkeypatch):
 
     FakeClient.mode = "ok"
     reconf = await flow.async_step_reconfigure(
-        {"email": "e@x.com", "password": "pw2", "allow_auto_login": True, "force_login": True}
+        {"email": "e@x.com", "password": "pw2", "allow_auto_login": True}
     )
-    assert FakeClient.last_kwargs["force_login"] is True
-    assert reconf["data"]["force_login"] is True
     assert reconf["type"] == "abort"
     assert reconf["data"]["access_token"] != old_token
     assert reconf["data"]["password"] == "pw2"

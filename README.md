@@ -10,12 +10,10 @@ An unofficial Home Assistant custom integration and bundled Lovelace card for **
 * **Incoming Call / Ring Detection:** Polls incoming intercom call pushes and exposes a `binary_sensor` (`Ringing`), a `Doorbell` `event` entity, and a `firstkeeper_ring` Home Assistant bus event.
 * **Face ID History & Cached Snapshots:** Tracks recent Face ID entries (configurable 1 to 14 days retention), downloads snapshots locally behind Home Assistant authentication, exposes `Last face` (`sensor`), `Last face snapshot` (`image`), `Face identified` (`event`), and fires `firstkeeper_face_identified` on the event bus.
 * **Bundled Intercom Lovelace Card (`custom:firstkeeper-intercom-card`):**
-  * Live on-demand intercom video and two-way audio using Tencent Cloud TRTC (`trtc-js-sdk` v4).
-  * Click the video to enlarge it, with volume controls on top of the picture.
-  * Shows the last recognized face in the video frame while no call is active.
-  * Visual `RINGING` badge and highlight border when someone calls your panel.
-  * One-tap **Unlock Door** button.
-  * Scrollable Face ID history thumbnail strip with click-to-enlarge modal preview.
+  * Live on-demand intercom video and two-way audio using Tencent Cloud TRTC (`trtc-js-sdk` v4), played unmuted with tap-to-resume fallback if browser autoplay is blocked.
+  * Click the video during a call to enlarge it into a full-window modal overlay, with transparent volume (`−` / `+`) and close controls overlaid on top of the picture.
+  * Shows the last recognized face (with name and timestamp) in the video frame while idle, or a static `"Intercom"` poster image when no recognized face snapshot is available.
+  * Theme-matched **Talk** button (using your Home Assistant primary theme color), visual `RINGING` badge and highlight border when someone calls your panel, one-tap **Unlock Door** button, and scrollable Face ID thumbnail strip with click-to-enlarge modal preview.
 * **Token Expiry Alerts:** Creates a Home Assistant Repairs issue when the access token expires so you can log in again from the UI without restarting.
 
 ---
@@ -32,12 +30,14 @@ An unofficial Home Assistant custom integration and bundled Lovelace card for **
 
 ## 1. Installing the Integration
 
-### Option A: HACS (Recommended)
+### Option A: HACS / Marketplace (Recommended)
 
-1. Open **HACS** in Home Assistant.
+> **Note:** On some Home Assistant installations, HACS is labeled **Marketplace** in the sidebar.
+
+1. Open **HACS** (or **Marketplace**) in Home Assistant.
 2. Click the three-dot menu in the top-right corner and select **Custom repositories**.
 3. Enter `https://github.com/elibaba/ha-firstkeeper` as the **Repository**, select **Integration** as the **Category**, and click **Add**.
-4. Find **ThinMoo FirstKeeper** in HACS and click **Download**.
+4. Find **ThinMoo FirstKeeper** in HACS / Marketplace and click **Download**.
 5. **Restart Home Assistant** so the new custom component and static frontend paths are loaded.
 
 ### Option B: Manual Installation
@@ -64,10 +64,6 @@ What this means in practice:
 
 Your email, password, and the current access token are stored in the Home Assistant config entry (`/config/.storage/core.config_entries`), like other integrations that use credentials.
 
-### Force login (experimental)
-
-The ThinMoo login request has a force flag (`isForceLogin`). The option **Force login (signs other devices out)** controls whether Home Assistant sets it. It is off by default as an experiment: without the flag, ThinMoo may let the mobile app stay signed in, or it may refuse the login while another device is signed in. If setup fails with a login error while your password is correct, turn the option on.
-
 ### Automatic login (optional)
 
 The option **Log in again automatically when the access token expires** is off by default. When it is on, Home Assistant logs in again by itself as soon as the token stops working, so the integration keeps running without a Repair. The cost is that Home Assistant takes the session back every time you log in on the phone, which signs the mobile app out again within seconds. Turn it on only if you rarely or never use the mobile app.
@@ -84,7 +80,6 @@ The option **Log in again automatically when the access token expires** is off b
 | --- | --- | --- | --- |
 | **Email** | Yes | (none) | Your FirstKeeper account email. |
 | **Password** | Yes | (none) | Your FirstKeeper account password. |
-| **Force login (signs other devices out)** | No | Off | Experimental. See [Force login](#force-login-experimental). |
 | **Log in again automatically when the access token expires** | No | Off | See [Automatic login](#automatic-login-optional). |
 | **Face ID history retention (days)** | No | `3` | `1` to `14` days of local Face ID logs and cached `.jpg` snapshots. |
 | **Log poll interval (seconds)** | No | `15` | `5` to `120` seconds between `/accEventlog/app/getOpenDoorLog` polls. |
@@ -132,9 +127,11 @@ action:
 
 ## 5. Installing & Configuring the Lovelace Card
 
-The integration automatically registers the bundled custom card at `/firstkeeper_frontend/firstkeeper-intercom-card.js` using Home Assistant's frontend loader, so **you do not need to add a Dashboard Resource manually**.
+The integration automatically registers the bundled custom card using a versioned URL (`/firstkeeper_frontend/firstkeeper-intercom-card.js?v=<version>`) via Home Assistant's frontend loader, so **you do not need to add a Dashboard Resource manually** and updates automatically bust the browser cache after a restart.
 
 > **Note:** After installing and configuring the integration for the first time, **hard-refresh your browser** (`Ctrl+Shift+R` / `Cmd+Shift+R`) or clear the frontend cache in the Home Assistant Companion App so the `custom:firstkeeper-intercom-card` element is loaded.
+
+While no call is active, the video area displays the latest recognized face snapshot (with name and timestamp), or a static `"Intercom"` poster image if no snapshot is available. During a call, click the video to enlarge it into a full-window modal overlay with transparent volume (`−` / `+`) and close controls overlaid on top of the picture.
 
 ### Step 1: Install the Tencent TRTC Web SDK v4 (Required for Live Video & Talk)
 
@@ -202,6 +199,7 @@ trtc_sdk_url: /local/vendor/trtc.js
   * Verify `/config/www/vendor/trtc.js` exists and is reachable at `/local/vendor/trtc.js` in your browser.
   * Ensure you downloaded **`trtc-js-sdk` v4** (not `trtc-sdk-v5`).
 * **Talk (microphone) button fails:** Modern browsers block microphone access (`getUserMedia`) on non-HTTPS origins (except `localhost`). Access Home Assistant over **HTTPS** to use two-way audio.
+* **No audio when watching video:** If your browser blocks unmuted autoplay, the card status shows `Tap the video to start playback`. Tap the video area to resume playback with audio.
 * **Custom element doesn't exist (`firstkeeper-intercom-card`):** Confirm the integration config entry is loaded without errors, then hard-refresh your browser or clear the HA Companion App frontend cache.
 * **Live video user id:** The TRTC user id is read from the signature that ThinMoo returns for the call, with the account id from login as a fallback. If neither is available, **Watch Video** reports that the TRTC user id could not be determined.
 * **Panels with several relays:** Doors that share one panel serial number (`devSn`) with different relay numbers are not fully supported yet. Only the `lock` entities are unique per relay.

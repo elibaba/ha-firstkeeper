@@ -7,15 +7,13 @@
         "data": {
           "email": "Email",
           "password": "Password",
-          "force_login": "Force login (signs other devices out)",
           "allow_auto_login": "Log in again automatically when the access token expires",
           "history_days": "Face ID history retention (days)",
           "log_interval": "Log poll interval (seconds)",
           "ring_interval": "Ring poll interval (seconds)"
         },
         "data_description": {
-          "allow_auto_login": "If enabled, Home Assistant takes the session back every time you log in on the mobile app, which signs the app out again within seconds.",
-          "force_login": "Experimental. When off, the login is sent without the force flag, which may let the mobile app stay signed in or may be refused by ThinMoo."
+          "allow_auto_login": "If enabled, Home Assistant takes the session back every time you log in on the mobile app, which signs the app out again within seconds."
         }
       },
       "reconfigure": {
@@ -24,16 +22,12 @@
         "data": {
           "email": "Email",
           "password": "Password",
-          "force_login": "Force login (signs other devices out)",
           "allow_auto_login": "Log in again automatically when the access token expires"
-        },
-        "data_description": {
-          "force_login": "Experimental. When off, the login is sent without the force flag, which may let the mobile app stay signed in or may be refused by ThinMoo."
         }
       }
     },
     "error": {
-      "invalid_auth": "Login failed. Check the email and password, or try with Force login enabled.",
+      "invalid_auth": "Login failed. Check the email and password.",
       "cannot_connect": "Unable to connect to ThinMoo API",
       "no_doors": "No authorized doors found for this account"
     }
