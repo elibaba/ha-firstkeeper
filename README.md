@@ -170,7 +170,7 @@ dev_sn: "YOUR_DEVICE_SN"
 lock_entity: lock.main_entrance
 ring_entity: binary_sensor.main_entrance_ringing
 face_sensor: sensor.main_entrance_last_face
-trtc_sdk_url: /local/vendor/trtc.js
+trtc_sdk_url: /local/vendor/trtc.js  # Or https://cdn.jsdelivr.net/npm/trtc-js-sdk@4/trtc.js
 ```
 
 #### Card Configuration Options
