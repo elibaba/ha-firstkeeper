@@ -62,6 +62,10 @@ What this means in practice:
 
 Your email, password, and the current access token are stored in the Home Assistant config entry (`/config/.storage/core.config_entries`), like other integrations that use credentials.
 
+### Force login (experimental)
+
+The FirstKeeper app sends a force flag with its login request. The option **Force login (signs other devices out)** controls whether Home Assistant sends it too. It is off by default as an experiment: without the flag, ThinMoo may let the mobile app stay signed in, or it may refuse the login while another device is signed in. If setup fails with a login error while your password is correct, turn the option on.
+
 ### Automatic login (optional)
 
 The option **Log in again automatically when the access token expires** is off by default. When it is on, Home Assistant logs in again by itself as soon as the token stops working, so the integration keeps running without a Repair. The cost is that Home Assistant takes the session back every time you log in on the phone, which signs the mobile app out again within seconds. Turn it on only if you rarely or never use the mobile app.
@@ -78,6 +82,7 @@ The option **Log in again automatically when the access token expires** is off b
 | --- | --- | --- | --- |
 | **Email** | Yes | (none) | Your FirstKeeper account email. |
 | **Password** | Yes | (none) | Your FirstKeeper account password. |
+| **Force login (signs other devices out)** | No | Off | Experimental. See [Force login](#force-login-experimental). |
 | **Log in again automatically when the access token expires** | No | Off | See [Automatic login](#automatic-login-optional). |
 | **Face ID history retention (days)** | No | `3` | `1` to `14` days of local Face ID logs and cached `.jpg` snapshots. |
 | **Log poll interval (seconds)** | No | `15` | `5` to `120` seconds between `/accEventlog/app/getOpenDoorLog` polls. |

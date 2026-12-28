@@ -85,12 +85,14 @@ class FirstKeeperApiClient:
         allow_auto_login: bool = False,
         user_id: int | str | None = None,
         token_callback: Callable[[str, Any], None] | None = None,
+        force_login: bool = True,
     ) -> None:
         self._session = session
         self._email = email
         self._password = password
         self._allow_auto_login = allow_auto_login
         self._token_callback = token_callback
+        self._force_login = force_login
         self._login_lock = asyncio.Lock()
 
         self.access_token: str | None = access_token or None
@@ -199,7 +201,7 @@ class FirstKeeperApiClient:
                     "deviceBrand": "HomeAssistant",
                     "deviceVersion": "Linux",
                     "appVersion": "1.1.0",
-                    "isForceLogin": "true",
+                    "isForceLogin": "true" if self._force_login else "false",
                     "wxMiniAppId": WX_MINI_APP_ID,
                     "verifyCode": "",
                     "jsCode": "",
@@ -211,6 +213,12 @@ class FirstKeeperApiClient:
             )
 
             if res.get("code") != 0 or not isinstance(res.get("data"), dict):
+                _LOGGER.warning(
+                    "FirstKeeper login refused (isForceLogin=%s, code=%s): %s",
+                    self._force_login,
+                    res.get("code"),
+                    res.get("msg"),
+                )
                 raise FirstKeeperAuthError(
                     f"Login failed (code={res.get('code')}): {res.get('msg')}"
                 )

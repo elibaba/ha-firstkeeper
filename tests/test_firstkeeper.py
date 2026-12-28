@@ -753,6 +753,27 @@ async def test_coordinator_backfill_poll_prune_and_ring(ha_env):
 # config_flow.py tests
 # ---------------------------------------------------------------------------
 
+def flow_client_kwargs(fake_cls):
+    return fake_cls.last_kwargs
+
+
+@pytest.mark.asyncio
+async def test_login_force_flag(ha_env):
+    api_mod = importlib.import_module("custom_components.firstkeeper.api")
+    seen = []
+
+    def handler(method, url, kwargs):
+        seen.append(kwargs["params"]["isForceLogin"])
+        return FakeResponse({"code": 0, "data": {"accessToken": "t", "id": 1}})
+
+    for force, expected in ((True, "true"), (False, "false")):
+        client = api_mod.FirstKeeperApiClient(
+            session=FakeSession(handler), email="u@example.com", password="pw", force_login=force
+        )
+        await client.async_login()
+        assert seen[-1] == expected
+
+
 @pytest.mark.asyncio
 async def test_config_flow_user_and_reconfigure(ha_env, monkeypatch):
     cf_mod = importlib.import_module("custom_components.firstkeeper.config_flow")
@@ -763,6 +784,7 @@ async def test_config_flow_user_and_reconfigure(ha_env, monkeypatch):
         logins = []
         def __init__(self, **kwargs):
             self.kwargs = kwargs
+            FakeClient.last_kwargs = kwargs
             self.access_token = None
             self.user_id = None
         async def async_login(self):
@@ -813,6 +835,8 @@ async def test_config_flow_user_and_reconfigure(ha_env, monkeypatch):
     assert res["data"]["access_token"].startswith("tok_")
     assert res["data"]["user_id"] == 4242
     assert res["data"]["allow_auto_login"] is False
+    assert res["data"]["force_login"] is False
+    assert flow_client_kwargs(FakeClient)["force_login"] is False
 
     # Reconfigure logs in again and replaces the token
     ce_mod = sys.modules["homeassistant.config_entries"]
@@ -826,8 +850,10 @@ async def test_config_flow_user_and_reconfigure(ha_env, monkeypatch):
 
     FakeClient.mode = "ok"
     reconf = await flow.async_step_reconfigure(
-        {"email": "e@x.com", "password": "pw2", "allow_auto_login": True}
+        {"email": "e@x.com", "password": "pw2", "allow_auto_login": True, "force_login": True}
     )
+    assert FakeClient.last_kwargs["force_login"] is True
+    assert reconf["data"]["force_login"] is True
     assert reconf["type"] == "abort"
     assert reconf["data"]["access_token"] != old_token
     assert reconf["data"]["password"] == "pw2"
