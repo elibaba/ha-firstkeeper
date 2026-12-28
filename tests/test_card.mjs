@@ -89,6 +89,8 @@ class MockShadowRoot {
       "vol-up",
       "vol-level",
       "video-close",
+      "video-poster",
+      "poster-caption",
     ];
     for (const id of ids) {
       if (html.includes(`id="${id}"`)) {
@@ -235,6 +237,14 @@ assert.equal(card.shadowRoot.getElementById("history-strip").children.length, 1)
 assert.equal(card.shadowRoot.querySelector("ha-card").classList.contains("ringing"), true);
 assert.equal(card.shadowRoot.getElementById("ring-badge").style.display, "inline-block");
 
+// The latest recognized face fills the video frame while no call is active
+const poster = card.shadowRoot.getElementById("video-poster");
+const posterCaption = card.shadowRoot.getElementById("poster-caption");
+assert.equal(poster.style.display, "block");
+assert.equal(poster.src, "/api/firstkeeper/snapshot/face1.jpg?authSig=abc");
+assert.ok(posterCaption.textContent.startsWith("Alice"));
+assert.equal(posterCaption.style.display, "block");
+
 // 3. Thumbnail click opens modal
 card.shadowRoot.getElementById("history-strip").children[0].click();
 assert.equal(card.shadowRoot.getElementById("modal").style.display, "flex");
@@ -253,6 +263,10 @@ assert.equal(card._inCall, true);
 assert.equal(card.shadowRoot.getElementById("btn-stop").style.display, "inline-flex");
 mockClient.handlers["stream-subscribed"]({ stream: mockStream });
 assert.equal(card.shadowRoot.getElementById("status").textContent, "Connected");
+
+// The poster is hidden during a call
+assert.equal(card.shadowRoot.getElementById("video-poster").style.display, "none");
+assert.equal(card.shadowRoot.getElementById("poster-caption").style.display, "none");
 
 // Volume overlay: visible in call, steps of 10%, clamped to 0..100%
 const sr = card.shadowRoot;
@@ -284,12 +298,20 @@ assert.equal(card.shadowRoot.getElementById("video-overlay").style.display, "non
 card.shadowRoot.getElementById("video-wrap").click();
 assert.equal(card.shadowRoot.getElementById("video-wrap").classList.contains("expanded"), false);
 assert.equal(card._inCall, false);
+assert.equal(card.shadowRoot.getElementById("video-poster").style.display, "block");
 assert.equal(card._micOn, false);
 assert.ok(trtcCalls.some((c) => Array.isArray(c) && c[0] === "client.join" && c[1] === 42));
 assert.ok(trtcCalls.includes("client.leave"));
 
 // The Talk button uses the theme primary colour, not the grey secondary style
 assert.ok(card.shadowRoot.innerHTML.includes('<button id="btn-mic" style="display:none;">Talk</button>'));
+
+// An expired snapshot link hides the poster and reloads the history once
+const wsBefore = wsCalls.length;
+card.shadowRoot.getElementById("video-poster").onerror();
+card.shadowRoot.getElementById("video-poster").onerror();
+assert.equal(wsCalls.length, wsBefore + 1);
+await new Promise((r) => setTimeout(r, 10));
 
 // 6. Card picker registration and stub config
 assert.equal(sandbox.window.customCards.length, 1);

@@ -229,6 +229,49 @@ class FirstKeeperIntercomCard extends HTMLElement {
     }
   }
 
+  _formatTime(value) {
+    return value
+      ? new Date(value).toLocaleString([], {
+          month: "short",
+          day: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : "";
+  }
+
+  // While no call is active, show the latest recognized face in the video frame.
+  _updatePoster() {
+    const poster = this.shadowRoot?.getElementById("video-poster");
+    const caption = this.shadowRoot?.getElementById("poster-caption");
+    if (!poster || !caption) return;
+    const latest = this._history.find((item) => item.snapshot_url);
+    if (this._inCall || !latest) {
+      poster.style.display = "none";
+      caption.style.display = "none";
+      return;
+    }
+    if (this._posterUrl !== latest.snapshot_url) {
+      this._posterUrl = latest.snapshot_url;
+      poster.onerror = () => {
+        // Signed snapshot links expire; fetch fresh ones, at most once a minute.
+        poster.style.display = "none";
+        caption.style.display = "none";
+        this._posterUrl = null;
+        const now = Date.now();
+        if (!this._posterRetryAt || now - this._posterRetryAt > 60000) {
+          this._posterRetryAt = now;
+          this._loadHistory();
+        }
+      };
+      poster.src = latest.snapshot_url;
+    }
+    poster.style.display = "block";
+    const when = this._formatTime(latest.event_time);
+    caption.textContent = when ? `${latest.emp_name} \u00b7 ${when}` : `${latest.emp_name}`;
+    caption.style.display = "block";
+  }
+
   _setExpanded(expanded) {
     const wrap = this.shadowRoot?.getElementById("video-wrap");
     if (!wrap) return;
@@ -304,6 +347,7 @@ class FirstKeeperIntercomCard extends HTMLElement {
     micBtn.textContent = this._micOn ? "Mute Mic" : "Talk";
     const overlay = this.shadowRoot.getElementById("video-overlay");
     if (overlay) overlay.style.display = this._inCall ? "flex" : "none";
+    this._updatePoster();
     this.shadowRoot.getElementById("video-wrap")?.classList.toggle("in-call", this._inCall);
   }
 
@@ -316,6 +360,7 @@ class FirstKeeperIntercomCard extends HTMLElement {
     const days = this._historyDays ? ` (${this._historyDays}d)` : "";
     count.textContent = `${total} ${total === 1 ? "face" : "faces"}${days}`;
     strip.innerHTML = "";
+    this._updatePoster();
 
     for (const item of this._history) {
       const card = document.createElement("div");
@@ -419,6 +464,31 @@ class FirstKeeperIntercomCard extends HTMLElement {
         }
         #video-wrap.expanded #remote-video {
           width: min(96vw, calc(92vh * 16 / 9));
+        }
+        #video-poster {
+          display: none;
+          position: absolute;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+          object-fit: contain;
+          background: #111;
+          border-radius: 8px;
+        }
+        #poster-caption {
+          display: none;
+          position: absolute;
+          left: 8px;
+          bottom: 8px;
+          max-width: calc(100% - 16px);
+          padding: 2px 8px;
+          border-radius: 999px;
+          background: rgba(0, 0, 0, 0.45);
+          color: #fff;
+          font-size: 0.75rem;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
         }
         #video-overlay {
           display: none;
@@ -553,6 +623,8 @@ class FirstKeeperIntercomCard extends HTMLElement {
         </div>
         <div id="video-wrap">
           <div id="remote-video"></div>
+          <img id="video-poster" alt="Last recognized face" />
+          <div id="poster-caption"></div>
           <div id="video-overlay">
             <button id="vol-down" title="Volume down" aria-label="Volume down">&minus;</button>
             <span id="vol-level">100%</span>

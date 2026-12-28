@@ -12,6 +12,7 @@ An unofficial Home Assistant custom integration and bundled Lovelace card for **
 * **Bundled Intercom Lovelace Card (`custom:firstkeeper-intercom-card`):**
   * Live on-demand intercom video and two-way audio using Tencent Cloud TRTC (`trtc-js-sdk` v4).
   * Click the video to enlarge it, with volume controls on top of the picture.
+  * Shows the last recognized face in the video frame while no call is active.
   * Visual `RINGING` badge and highlight border when someone calls your panel.
   * One-tap **Unlock Door** button.
   * Scrollable Face ID history thumbnail strip with click-to-enlarge modal preview.
