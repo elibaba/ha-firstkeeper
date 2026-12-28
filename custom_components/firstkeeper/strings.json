@@ -1,0 +1,33 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "ThinMoo FirstKeeper",
+        "data": {
+          "access_token": "Access token",
+          "email": "Email (optional)",
+          "history_days": "Face ID history retention (days)",
+          "log_interval": "Log poll interval (seconds)",
+          "ring_interval": "Ring poll interval (seconds)"
+        }
+      },
+      "reconfigure": {
+        "title": "Update FirstKeeper Token",
+        "data": {
+          "access_token": "Access token"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Invalid or expired access token",
+      "cannot_connect": "Unable to connect to ThinMoo API",
+      "no_doors": "No authorized doors found for this account"
+    }
+  },
+  "issues": {
+    "auth_expired": {
+      "title": "FirstKeeper token expired",
+      "description": "Reconfigure the integration with a fresh access token. Automatic login is disabled to avoid signing out the mobile app."
+    }
+  }
+}

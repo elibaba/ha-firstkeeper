@@ -1,4 +1,21 @@
+(() => {
+const FK_CARD_TYPE = "firstkeeper-intercom-card";
+
+const fkEscapeHtml = (value) =>
+  String(value ?? "").replace(
+    /[&<>"']/g,
+    (ch) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch])
+  );
+
 class FirstKeeperIntercomCard extends HTMLElement {
+  static getStubConfig() {
+    return {
+      title: "Intercom",
+      dev_sn: "YOUR_DEVICE_SN",
+    };
+  }
+
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
@@ -83,6 +100,7 @@ class FirstKeeperIntercomCard extends HTMLElement {
         limit: 60,
       });
       this._history = res?.items || [];
+      this._historyDays = Number(res?.history_days) || null;
       if (this._history.length > 0) {
         this._lastFaceId = this._history[0].id;
       }
@@ -109,6 +127,7 @@ class FirstKeeperIntercomCard extends HTMLElement {
         userSig: creds.userSig,
       });
       this._client = client;
+      this._userId = String(creds.userId);
 
       client.on("stream-added", (evt) => {
         client.subscribe(evt.stream).catch((e) =>
@@ -120,8 +139,20 @@ class FirstKeeperIntercomCard extends HTMLElement {
         const container = this.shadowRoot.getElementById("remote-video");
         if (container) {
           container.innerHTML = "";
-          evt.stream.play(container);
           this._setStatus("Connected");
+          // Browsers may block autoplay; let a tap on the video resume it.
+          Promise.resolve(evt.stream.play(container)).catch(() => {
+            this._setStatus("Tap the video to start playback");
+            container.addEventListener(
+              "click",
+              () => {
+                Promise.resolve(evt.stream.resume())
+                  .then(() => this._setStatus("Connected"))
+                  .catch(() => {});
+              },
+              { once: true }
+            );
+          });
         }
       });
 
@@ -145,7 +176,7 @@ class FirstKeeperIntercomCard extends HTMLElement {
       if (!this._micOn) {
         const TRTC = await this._ensureTrtcSdk();
         const stream = TRTC.createStream({
-          userId: "ha-local",
+          userId: this._userId || "ha-local",
           audio: true,
           video: false,
         });
@@ -237,7 +268,9 @@ class FirstKeeperIntercomCard extends HTMLElement {
     const count = this.shadowRoot?.getElementById("history-count");
     if (!strip || !count) return;
 
-    count.textContent = `${this._history.length} faces (3d)`;
+    const total = this._history.length;
+    const days = this._historyDays ? ` (${this._historyDays}d)` : "";
+    count.textContent = `${total} ${total === 1 ? "face" : "faces"}${days}`;
     strip.innerHTML = "";
 
     for (const item of this._history) {
@@ -424,7 +457,7 @@ class FirstKeeperIntercomCard extends HTMLElement {
       </style>
       <ha-card>
         <div class="header">
-          <div class="title">${this._config.title}</div>
+          <div class="title">${fkEscapeHtml(this._config.title)}</div>
           <span id="ring-badge" class="badge">RINGING</span>
         </div>
         <div id="remote-video"></div>
@@ -434,10 +467,10 @@ class FirstKeeperIntercomCard extends HTMLElement {
           <button id="btn-stop" class="danger" style="display:none;">Hang Up</button>
           ${this._config.lock_entity ? '<button id="btn-unlock">Unlock Door</button>' : ""}
         </div>
-        <div id="status">${this._status}</div>
+        <div id="status">${fkEscapeHtml(this._status)}</div>
         <div class="history-header">
           <span>Face ID History</span>
-          <span id="history-count">0 faces (3d)</span>
+          <span id="history-count">0 faces</span>
         </div>
         <div id="history-strip"></div>
       </ha-card>
@@ -469,4 +502,19 @@ class FirstKeeperIntercomCard extends HTMLElement {
   }
 }
 
-customElements.define("firstkeeper-intercom-card", FirstKeeperIntercomCard);
+if (!customElements.get(FK_CARD_TYPE)) {
+  customElements.define(FK_CARD_TYPE, FirstKeeperIntercomCard);
+}
+
+// Register with the dashboard card picker (listed under custom cards).
+window.customCards = window.customCards || [];
+if (!window.customCards.some((card) => card.type === FK_CARD_TYPE)) {
+  window.customCards.push({
+    type: FK_CARD_TYPE,
+    name: "FirstKeeper Intercom",
+    description:
+      "Live video, talk, door unlock and Face ID history for a ThinMoo FirstKeeper panel.",
+    preview: false,
+  });
+}
+})();

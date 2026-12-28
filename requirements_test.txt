@@ -1,0 +1,5 @@
+pytest
+pytest-asyncio
+aiohttp
+voluptuous
+pycryptodome>=3.19.0

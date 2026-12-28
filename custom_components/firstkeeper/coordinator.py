@@ -33,6 +33,8 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
+MAX_SNAPSHOT_ATTEMPTS = 3
+
 
 def _parse_utc_event_time(value: str | None) -> datetime | None:
     """Parse ThinMoo eventTime string ('YYYY-MM-DD HH:MM:SS') as UTC."""
@@ -43,7 +45,18 @@ def _parse_utc_event_time(value: str | None) -> datetime | None:
             tzinfo=timezone.utc
         )
     except ValueError:
-        return dt_util.parse_datetime(value)
+        parsed = dt_util.parse_datetime(value)
+        if parsed is not None and parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed
+
+
+def _parse_event_type(value: Any) -> int:
+    """Coerce ThinMoo eventType to int, tolerating null or malformed values."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return -1
 
 
 def _record_id(dev_sn: str, emp_id: str, iso_time: str, event_type: int) -> str:
@@ -126,6 +139,7 @@ class FirstKeeperLogCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.face_history: list[dict[str, Any]] = []
         self._seen_log_ids: dict[str, str] = {}
         self._backfill_done = False
+        self._snapshot_failures: dict[str, int] = {}
         self._face_callbacks: list[Callable[[dict[str, Any]], None]] = []
 
     def add_face_callback(
@@ -161,6 +175,12 @@ class FirstKeeperLogCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return path.read_bytes() if path.is_file() else None
 
         return await self.hass.async_add_executor_job(_read)
+
+    def _list_snapshot_files(self) -> set[str]:
+        """Return cached snapshot filenames. Blocking; run in the executor."""
+        if not self.snapshot_dir.exists():
+            return set()
+        return {p.name for p in self.snapshot_dir.iterdir() if p.is_file()}
 
     async def _async_save_snapshot(self, filename: str, content: bytes) -> None:
         path = self.snapshot_dir / filename
@@ -253,7 +273,7 @@ class FirstKeeperLogCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
                     dev_sn = str(raw.get("devSn", ""))
                     emp_id = str(raw.get("empId", ""))
-                    event_type = int(raw.get("eventType", -1))
+                    event_type = _parse_event_type(raw.get("eventType"))
                     iso_time = event_dt.isoformat()
                     rid = _record_id(dev_sn, emp_id, iso_time, event_type)
 
@@ -288,15 +308,23 @@ class FirstKeeperLogCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if hit_cutoff or (self._backfill_done and hit_known):
                     break
 
+            cached_files = await self.hass.async_add_executor_job(
+                self._list_snapshot_files
+            )
             for item in self.face_history:
                 sf = item.get("snapshot_file")
                 url = item.get("capture_url")
-                if not sf or not url:
+                if not sf or not url or sf in cached_files:
                     continue
-                if not (self.snapshot_dir / sf).is_file():
-                    img_bytes = await self.api.async_download_bytes(url)
-                    if img_bytes:
-                        await self._async_save_snapshot(sf, img_bytes)
+                # Signed OSS URLs expire; stop retrying a snapshot that keeps failing.
+                if self._snapshot_failures.get(sf, 0) >= MAX_SNAPSHOT_ATTEMPTS:
+                    continue
+                img_bytes = await self.api.async_download_bytes(url)
+                if img_bytes:
+                    await self._async_save_snapshot(sf, img_bytes)
+                    self._snapshot_failures.pop(sf, None)
+                else:
+                    self._snapshot_failures[sf] = self._snapshot_failures.get(sf, 0) + 1
 
             pruned = await self._async_prune_history()
             if changed or pruned:
@@ -345,6 +373,7 @@ class FirstKeeperRingCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         self.api = api
         self._log_coordinator = log_coordinator
         self._last_fp: str | None = None
+        self._primed = False
         self._last_ring_at: datetime | None = None
         self._last_ring: dict[str, Any] | None = None
         self._ring_callbacks: list[Callable[[dict[str, Any]], None]] = []
@@ -381,6 +410,9 @@ class FirstKeeperRingCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         except FirstKeeperError as err:
             raise UpdateFailed(str(err)) from err
 
+        first_poll = not self._primed
+        self._primed = True
+
         if not payload:
             return None
 
@@ -392,6 +424,12 @@ class FirstKeeperRingCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
                 json.dumps(ring_info, sort_keys=True, ensure_ascii=False).encode("utf-8")
             ).hexdigest()[:16]
         )
+
+        if first_poll:
+            # The API returns the latest call, which may be long over. Remember it
+            # on startup without announcing a ring.
+            self._last_fp = fp
+            return ring_info
 
         if fp != self._last_fp:
             self._last_fp = fp

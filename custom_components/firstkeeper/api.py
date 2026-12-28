@@ -8,6 +8,7 @@ from datetime import datetime
 import json
 import logging
 from typing import Any
+import zlib
 
 import aiohttp
 from Crypto.Cipher import AES
@@ -46,6 +47,29 @@ def encrypt_aes_ecb(plaintext: str) -> str:
     cipher = AES.new(ENCRYPTED_KEY, AES.MODE_ECB)
     padded = pad(plaintext.encode("utf-8"), AES.block_size)
     return base64.b64encode(cipher.encrypt(padded)).decode("utf-8")
+
+
+def user_id_from_user_sig(user_sig: str | None) -> str | None:
+    """Extract the TRTC user id (TLS.identifier) embedded in a Tencent UserSig.
+
+    A TLSSigAPIv2 UserSig is zlib-compressed JSON, Base64 encoded with
+    '+', '/', '=' replaced by '*', '-', '_'. The identifier inside it is the
+    only userId the signature is valid for, so it lets token-only setups
+    (no login, so no cached user id) join the TRTC room.
+    """
+    if not user_sig or not isinstance(user_sig, str):
+        return None
+    try:
+        raw = base64.b64decode(
+            user_sig.replace("*", "+").replace("-", "/").replace("_", "=")
+        )
+        payload = json.loads(zlib.decompress(raw))
+    except (ValueError, TypeError, zlib.error):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    identifier = payload.get("TLS.identifier")
+    return str(identifier) if identifier not in (None, "") else None
 
 
 class FirstKeeperApiClient:
@@ -279,11 +303,23 @@ class FirstKeeperApiClient:
         if not isinstance(data, dict):
             raise FirstKeeperError("enterTrtcRoom returned empty data")
 
+        user_sig = data["trtcSign"]
+        # Token-only setups never log in, so self.user_id is unknown. The
+        # identifier signed into the UserSig is authoritative; fall back to
+        # the cached login id only if the signature cannot be decoded.
+        user_id = user_id_from_user_sig(user_sig) or (
+            str(self.user_id) if self.user_id else ""
+        )
+        if not user_id:
+            raise FirstKeeperError(
+                "enterTrtcRoom: could not determine the TRTC user id from trtcSign"
+            )
+
         return {
             "sdkAppId": int(data["trtcAppId"]),
             "roomId": int(data["trtcRoomId"]),
-            "userId": str(self.user_id or ""),
-            "userSig": data["trtcSign"],
+            "userId": user_id,
+            "userSig": user_sig,
             "callId": data.get("callId", ""),
             "devSn": dev_sn,
         }

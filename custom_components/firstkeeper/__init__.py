@@ -131,7 +131,9 @@ async def ws_get_face_history(
             row["snapshot_url"] = None
         output.append(row)
 
-    connection.send_result(msg["id"], {"items": output})
+    connection.send_result(
+        msg["id"], {"items": output, "history_days": log_coord.history_days}
+    )
 
 
 @websocket_api.websocket_command(

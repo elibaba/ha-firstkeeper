@@ -1,0 +1,278 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+
+const cardPath = path.join(
+  path.dirname(new URL(import.meta.url).pathname),
+  "../custom_components/firstkeeper/frontend/firstkeeper-intercom-card.js"
+);
+const code = fs.readFileSync(cardPath, "utf8");
+
+// Minimal DOM & CustomElement environment for testing the card class
+class MockElement {
+  constructor(tag = "div") {
+    this.tagName = tag.toUpperCase();
+    this.id = "";
+    this.className = "";
+    this.style = {};
+    this.children = [];
+    this.listeners = {};
+    this._textContent = "";
+    this._innerHTML = "";
+    this.classList = {
+      _set: new Set(),
+      toggle: (cls, force) => {
+        if (force === undefined) {
+          if (this.classList._set.has(cls)) this.classList._set.delete(cls);
+          else this.classList._set.add(cls);
+        } else if (force) {
+          this.classList._set.add(cls);
+        } else {
+          this.classList._set.delete(cls);
+        }
+      },
+      contains: (cls) => this.classList._set.has(cls),
+    };
+  }
+  set textContent(v) {
+    this._textContent = String(v);
+  }
+  get textContent() {
+    return this._textContent;
+  }
+  set innerHTML(v) {
+    this._innerHTML = String(v);
+    if (v === "") this.children = [];
+  }
+  get innerHTML() {
+    return this._innerHTML;
+  }
+  appendChild(el) {
+    this.children.push(el);
+    return el;
+  }
+  addEventListener(type, fn) {
+    this.listeners[type] = this.listeners[type] || [];
+    this.listeners[type].push(fn);
+  }
+  click() {
+    for (const fn of this.listeners.click || []) fn();
+  }
+}
+
+class MockShadowRoot {
+  constructor() {
+    this._html = "";
+    this._byId = new Map();
+    this._haCard = new MockElement("ha-card");
+  }
+  set innerHTML(html) {
+    this._html = html;
+    this._byId.clear();
+    const ids = [
+      "ring-badge",
+      "remote-video",
+      "btn-start",
+      "btn-mic",
+      "btn-stop",
+      "btn-unlock",
+      "status",
+      "history-count",
+      "history-strip",
+      "modal",
+      "modal-img",
+      "modal-caption",
+    ];
+    for (const id of ids) {
+      if (html.includes(`id="${id}"`)) {
+        const el = new MockElement();
+        el.id = id;
+        this._byId.set(id, el);
+      }
+    }
+  }
+  get innerHTML() {
+    return this._html;
+  }
+  getElementById(id) {
+    return this._byId.get(id) || null;
+  }
+  querySelector(sel) {
+    if (sel === "ha-card") return this._haCard;
+    return null;
+  }
+}
+
+class MockHTMLElement {
+  attachShadow() {
+    this.shadowRoot = new MockShadowRoot();
+    return this.shadowRoot;
+  }
+}
+
+const definedElements = new Map();
+const trtcCalls = [];
+const mockStream = {
+  initialize: async () => trtcCalls.push("stream.initialize"),
+  play: (container) => {
+    trtcCalls.push(["stream.play", Boolean(container)]);
+    return Promise.resolve();
+  },
+  close: () => trtcCalls.push("stream.close"),
+};
+const mockClient = {
+  handlers: {},
+  on(evt, fn) {
+    this.handlers[evt] = fn;
+  },
+  join: async (opts) => {
+    trtcCalls.push(["client.join", opts.roomId]);
+  },
+  subscribe: async (s) => trtcCalls.push(["client.subscribe", Boolean(s)]),
+  publish: async () => trtcCalls.push("client.publish"),
+  unpublish: async () => trtcCalls.push("client.unpublish"),
+  leave: async () => trtcCalls.push("client.leave"),
+};
+
+const sandbox = {
+  HTMLElement: MockHTMLElement,
+  customElements: {
+    define: (name, cls) => definedElements.set(name, cls),
+    get: (name) => definedElements.get(name),
+  },
+  document: {
+    createElement: (tag) => new MockElement(tag),
+    head: { appendChild: () => {} },
+  },
+  window: {
+    TRTC: {
+      createClient: (opts) => {
+        trtcCalls.push(["createClient", opts.sdkAppId, opts.userId]);
+        return mockClient;
+      },
+      createStream: (opts) => {
+        trtcCalls.push(["createStream", opts.audio, opts.video, opts.userId]);
+        return mockStream;
+      },
+    },
+  },
+  console,
+  Promise,
+  Error,
+  Number,
+  String,
+  Boolean,
+  Date,
+};
+
+vm.runInNewContext(code, sandbox);
+
+const CardClass = definedElements.get("firstkeeper-intercom-card");
+assert.ok(CardClass, "firstkeeper-intercom-card must be defined");
+
+// 1. setConfig validation
+const card = new CardClass();
+assert.throws(() => card.setConfig({}), /requires 'dev_sn'/);
+
+card.setConfig({
+  dev_sn: "SN123",
+  title: "Lobby Intercom",
+  lock_entity: "lock.lobby",
+  ring_entity: "binary_sensor.lobby_ringing",
+  face_sensor: "sensor.lobby_last_face",
+});
+assert.equal(card._config.trtc_sdk_url, "/local/vendor/trtc.js");
+assert.equal(card.getCardSize(), 6);
+
+// 2. hass setter loads history & updates ringing badge
+const wsCalls = [];
+const serviceCalls = [];
+const mockHass = {
+  states: {
+    "binary_sensor.lobby_ringing": { state: "on" },
+    "sensor.lobby_last_face": { attributes: { event_id: "face1" } },
+  },
+  callWS: async (msg) => {
+    wsCalls.push(msg);
+    if (msg.type === "firstkeeper/get_face_history") {
+      return {
+        history_days: 3,
+        items: [
+          {
+            id: "face1",
+            emp_name: "Alice",
+            event_time: "2026-12-28T10:00:00+00:00",
+            snapshot_url: "/api/firstkeeper/snapshot/face1.jpg?authSig=abc",
+          },
+        ],
+      };
+    }
+    if (msg.type === "firstkeeper/enter_trtc_room") {
+      return { sdkAppId: 1400, roomId: 42, userId: "1001", userSig: "sig" };
+    }
+    throw new Error(`Unexpected WS: ${msg.type}`);
+  },
+  callService: async (domain, service, data) => {
+    serviceCalls.push([domain, service, data]);
+  },
+};
+
+card.hass = mockHass;
+await new Promise((r) => setTimeout(r, 10));
+
+assert.equal(wsCalls[0].type, "firstkeeper/get_face_history");
+assert.equal(card._history.length, 1);
+assert.equal(card.shadowRoot.getElementById("history-count").textContent, "1 face (3d)");
+assert.equal(card.shadowRoot.getElementById("history-strip").children.length, 1);
+assert.equal(card.shadowRoot.querySelector("ha-card").classList.contains("ringing"), true);
+assert.equal(card.shadowRoot.getElementById("ring-badge").style.display, "inline-block");
+
+// 3. Thumbnail click opens modal
+card.shadowRoot.getElementById("history-strip").children[0].click();
+assert.equal(card.shadowRoot.getElementById("modal").style.display, "flex");
+assert.ok(card.shadowRoot.getElementById("modal-caption").textContent.includes("Alice"));
+
+// 4. Unlock button calls lock.unlock
+await card._unlockDoor();
+assert.equal(
+  JSON.stringify(serviceCalls[0]),
+  JSON.stringify(["lock", "unlock", { entity_id: "lock.lobby" }])
+);
+
+// 5. Video call -> stream subscribe -> mic toggle -> hang up
+await card._startVideo();
+assert.equal(card._inCall, true);
+assert.equal(card.shadowRoot.getElementById("btn-stop").style.display, "inline-flex");
+mockClient.handlers["stream-subscribed"]({ stream: mockStream });
+assert.equal(card.shadowRoot.getElementById("status").textContent, "Connected");
+
+await card._toggleMic();
+assert.equal(card._micOn, true);
+assert.equal(card.shadowRoot.getElementById("btn-mic").textContent, "Mute Mic");
+
+await card._stopVideo();
+assert.equal(card._inCall, false);
+assert.equal(card._micOn, false);
+assert.ok(trtcCalls.some((c) => Array.isArray(c) && c[0] === "client.join" && c[1] === 42));
+assert.ok(trtcCalls.includes("client.leave"));
+
+// 6. Card picker registration and stub config
+assert.equal(sandbox.window.customCards.length, 1);
+assert.equal(sandbox.window.customCards[0].type, "firstkeeper-intercom-card");
+assert.equal(CardClass.getStubConfig().dev_sn, "YOUR_DEVICE_SN");
+
+// 7. Title is HTML-escaped
+const xssCard = new CardClass();
+xssCard.setConfig({ dev_sn: "SN1", title: '<img src=x onerror="alert(1)">' });
+assert.ok(!xssCard.shadowRoot.innerHTML.includes("<img src=x"));
+assert.ok(xssCard.shadowRoot.innerHTML.includes("&lt;img src=x"));
+
+// 8. The mic stream uses the signed TRTC user id
+assert.ok(trtcCalls.some((c) => Array.isArray(c) && c[0] === "createStream" && c[3] === "1001"));
+
+// 9. Loading the script twice does not throw or double-register
+vm.runInNewContext(code, sandbox);
+assert.equal(sandbox.window.customCards.length, 1);
+
+console.log("ALL CARD TESTS PASSED");
