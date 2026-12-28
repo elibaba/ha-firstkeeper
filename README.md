@@ -64,7 +64,7 @@ Your email, password, and the current access token are stored in the Home Assist
 
 ### Force login (experimental)
 
-The FirstKeeper app sends a force flag with its login request. The option **Force login (signs other devices out)** controls whether Home Assistant sends it too. It is off by default as an experiment: without the flag, ThinMoo may let the mobile app stay signed in, or it may refuse the login while another device is signed in. If setup fails with a login error while your password is correct, turn the option on.
+The ThinMoo login request has a force flag (`isForceLogin`). The option **Force login (signs other devices out)** controls whether Home Assistant sets it. It is off by default as an experiment: without the flag, ThinMoo may let the mobile app stay signed in, or it may refuse the login while another device is signed in. If setup fails with a login error while your password is correct, turn the option on.
 
 ### Automatic login (optional)
 
