@@ -288,6 +288,9 @@ assert.equal(card._micOn, false);
 assert.ok(trtcCalls.some((c) => Array.isArray(c) && c[0] === "client.join" && c[1] === 42));
 assert.ok(trtcCalls.includes("client.leave"));
 
+// The Talk button uses the theme primary colour, not the grey secondary style
+assert.ok(card.shadowRoot.innerHTML.includes('<button id="btn-mic" style="display:none;">Talk</button>'));
+
 // 6. Card picker registration and stub config
 assert.equal(sandbox.window.customCards.length, 1);
 assert.equal(sandbox.window.customCards[0].type, "firstkeeper-intercom-card");

@@ -562,7 +562,7 @@ class FirstKeeperIntercomCard extends HTMLElement {
         </div>
         <div class="controls">
           <button id="btn-start">Watch Video</button>
-          <button id="btn-mic" class="secondary" style="display:none;">Talk</button>
+          <button id="btn-mic" style="display:none;">Talk</button>
           <button id="btn-stop" class="danger" style="display:none;">Hang Up</button>
           ${this._config.lock_entity ? '<button id="btn-unlock">Unlock Door</button>' : ""}
         </div>
